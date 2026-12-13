@@ -2,6 +2,7 @@ package com.diepau1312.financeTrackerBE.service;
 
 import com.diepau1312.financeTrackerBE.dto.auth.AuthResponse;
 import com.diepau1312.financeTrackerBE.dto.auth.LoginRequest;
+import com.diepau1312.financeTrackerBE.dto.auth.RefreshRequest;
 import com.diepau1312.financeTrackerBE.dto.auth.RegisterRequest;
 import com.diepau1312.financeTrackerBE.entity.SubscriptionPlan;
 import com.diepau1312.financeTrackerBE.entity.User;
@@ -11,6 +12,8 @@ import com.diepau1312.financeTrackerBE.repository.SubscriptionPlanRepository;
 import com.diepau1312.financeTrackerBE.repository.UserRepository;
 import com.diepau1312.financeTrackerBE.repository.UserSubscriptionRepository;
 import com.diepau1312.financeTrackerBE.util.JwtUtil;
+import io.jsonwebtoken.Claims;
+import io.jsonwebtoken.JwtException;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
@@ -57,7 +60,7 @@ public class AuthService {
     // 5. Tạo JWT chứa email + planId
     String token = jwtUtil.generateToken(user.getEmail(), freePlan.getId());
 
-    return AuthResponse.builder().token(token).email(user.getEmail()).firstName(user.getFirstName()).planId(freePlan.getId()).message("Đăng ký thành công").build();
+    return AuthResponse.builder().token(token).refreshToken(jwtUtil.generateRefreshToken(user.getEmail())).email(user.getEmail()).firstName(user.getFirstName()).planId(freePlan.getId()).message("Đăng ký thành công").build();
   }
 
   // ─── Login ────────────────────────────────────────────────────────────────
@@ -80,6 +83,38 @@ public class AuthService {
     // 4. Tạo JWT
     String token = jwtUtil.generateToken(user.getEmail(), planId);
 
-    return AuthResponse.builder().token(token).email(user.getEmail()).firstName(user.getFirstName()).planId(planId).message("Đăng nhập thành công").build();
+    return AuthResponse.builder().token(token).refreshToken(jwtUtil.generateRefreshToken(user.getEmail())).email(user.getEmail()).firstName(user.getFirstName()).planId(planId).message("Đăng nhập thành công").build();
+  }
+
+  // ─── Refresh ──────────────────────────────────────────────────────────────
+  /**
+   * Đổi refresh token lấy access token mới. Gói được đọc lại từ DB,
+   * nên sau khi nâng cấp gói, token mới mang gói mới ngay.
+   */
+  @Transactional(readOnly = true)
+  public AuthResponse refresh(RefreshRequest request) {
+    Claims claims;
+    try {
+      claims = jwtUtil.extractClaims(request.getRefreshToken());
+    } catch (JwtException | IllegalArgumentException e) {
+      throw new AuthException("Phiên đăng nhập đã hết hạn");
+    }
+    if (!jwtUtil.isRefreshToken(claims)) {
+      throw new AuthException("Phiên đăng nhập đã hết hạn");
+    }
+
+    User user = userRepository.findByEmail(claims.getSubject())
+        .orElseThrow(() -> new AuthException("Phiên đăng nhập đã hết hạn"));
+    String planId = subscriptionRepository.findByUserId(user.getId())
+        .map(UserSubscription::getPlanId)
+        .orElse("FREE");
+
+    return AuthResponse.builder()
+        .token(jwtUtil.generateToken(user.getEmail(), planId))
+        .refreshToken(jwtUtil.generateRefreshToken(user.getEmail()))
+        .email(user.getEmail())
+        .firstName(user.getFirstName())
+        .planId(planId)
+        .build();
   }
 }

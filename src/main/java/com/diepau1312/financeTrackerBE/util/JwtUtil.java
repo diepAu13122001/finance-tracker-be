@@ -19,6 +19,13 @@ public class JwtUtil {
     @Value("${app.jwt.expiration-ms}")
     private long expirationMs;
 
+    @Value("${app.jwt.refresh-expiration-ms}")
+    private long refreshExpirationMs;
+
+    /** Claim phân biệt refresh token với access token. */
+    public static final String TYPE_CLAIM = "typ";
+    public static final String TYPE_REFRESH = "refresh";
+
     // ─── Tạo SecretKey từ string trong config ─────────────────────────────────
     // Gọi mỗi lần thay vì lưu field — tránh vấn đề khi secret chưa được inject
     private SecretKey getSigningKey() {
@@ -34,6 +41,21 @@ public class JwtUtil {
                 .expiration(new Date(System.currentTimeMillis() + expirationMs))
                 .signWith(getSigningKey())
                 .compact();
+    }
+
+    // ─── Refresh token — sống lâu hơn, chỉ dùng để xin access token mới ───────
+    public String generateRefreshToken(String email) {
+        return Jwts.builder()
+                .subject(email)
+                .claim(TYPE_CLAIM, TYPE_REFRESH)
+                .issuedAt(new Date())
+                .expiration(new Date(System.currentTimeMillis() + refreshExpirationMs))
+                .signWith(getSigningKey())
+                .compact();
+    }
+
+    public boolean isRefreshToken(Claims claims) {
+        return TYPE_REFRESH.equals(claims.get(TYPE_CLAIM, String.class));
     }
 
     // ─── Đọc toàn bộ claims từ token ──────────────────────────────────────────

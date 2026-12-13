@@ -12,6 +12,7 @@ import lombok.NoArgsConstructor;
 public class AuthResponse {
 
     private String token;
+    private String refreshToken; // dùng gọi /api/auth/refresh khi access token hết hạn
     private String email;
     private String firstName;
     private String planId;       // "FREE" | "PLUS" | "PREMIUM" — frontend dùng để init usePlan

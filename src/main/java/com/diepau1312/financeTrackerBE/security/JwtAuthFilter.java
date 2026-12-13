@@ -22,6 +22,12 @@ public class JwtAuthFilter extends OncePerRequestFilter {
 
     private final JwtUtil jwtUtil;
 
+    private static boolean isPublicPath(String uri) {
+        return uri.startsWith("/api/auth/") || uri.startsWith("/api/webhooks/")
+                || uri.startsWith("/swagger-ui") || uri.startsWith("/v3/api-docs")
+                || uri.equals("/actuator/health");
+    }
+
     @Override
     protected void doFilterInternal(
             HttpServletRequest request,
@@ -42,8 +48,14 @@ public class JwtAuthFilter extends OncePerRequestFilter {
         final String token = authHeader.substring(7);
 
         try {
-            final String email  = jwtUtil.extractEmail(token);
-            final String planId = jwtUtil.extractPlanId(token);
+            final var claims    = jwtUtil.extractClaims(token);
+            // Refresh token không được dùng thay access token
+            if (jwtUtil.isRefreshToken(claims)) {
+                filterChain.doFilter(request, response);
+                return;
+            }
+            final String email  = claims.getSubject();
+            final String planId = claims.get("planId", String.class);
 
             // Chỉ set authentication nếu chưa có trong context
             if (email != null && SecurityContextHolder.getContext().getAuthentication() == null) {
@@ -60,9 +72,16 @@ public class JwtAuthFilter extends OncePerRequestFilter {
 
                 SecurityContextHolder.getContext().setAuthentication(authentication);
             }
-        } catch (JwtException e) {
-            // Token không hợp lệ hoặc đã hết hạn — không set authentication
-            // Request sẽ bị từ chối bởi SecurityConfig
+        } catch (JwtException | IllegalArgumentException e) {
+            // Token không hợp lệ hoặc đã hết hạn. Endpoint công khai (đăng nhập, làm mới token,
+            // webhook) vẫn cho qua; endpoint cần đăng nhập trả 401 để frontend làm mới token
+            // hoặc đăng xuất (mặc định Spring trả 403 không có body → frontend không phân biệt được).
+            if (!isPublicPath(request.getRequestURI())) {
+                response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
+                response.setContentType("application/json;charset=UTF-8");
+                response.getWriter().write("{\"error\":\"TOKEN_EXPIRED\",\"message\":\"Phiên đăng nhập đã hết hạn\"}");
+                return;
+            }
         }
 
         filterChain.doFilter(request, response);

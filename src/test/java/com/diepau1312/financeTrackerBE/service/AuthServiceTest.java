@@ -43,6 +43,9 @@ class AuthServiceTest {
   @Mock
   private JwtUtil jwtUtil;
 
+  @Mock
+  private WalletService walletService;
+
   @InjectMocks
   private AuthService authService;
 

@@ -2,6 +2,7 @@ package com.diepau1312.financeTrackerBE.controller;
 
 import com.diepau1312.financeTrackerBE.dto.auth.AuthResponse;
 import com.diepau1312.financeTrackerBE.dto.auth.LoginRequest;
+import com.diepau1312.financeTrackerBE.dto.auth.RefreshRequest;
 import com.diepau1312.financeTrackerBE.dto.auth.RegisterRequest;
 import com.diepau1312.financeTrackerBE.service.AuthService;
 import jakarta.validation.Valid;
@@ -52,5 +53,15 @@ public class AuthController {
   public ResponseEntity<AuthResponse> login(
       @Valid @RequestBody LoginRequest request) {
     return ResponseEntity.ok(authService.login(request));
+  }
+
+  @Operation(
+      summary = "Làm mới token",
+      description = "Đổi refresh token lấy access token mới (đọc lại gói hiện tại từ DB)."
+  )
+  @PostMapping("/refresh")
+  public ResponseEntity<AuthResponse> refresh(
+      @Valid @RequestBody RefreshRequest request) {
+    return ResponseEntity.ok(authService.refresh(request));
   }
 }
