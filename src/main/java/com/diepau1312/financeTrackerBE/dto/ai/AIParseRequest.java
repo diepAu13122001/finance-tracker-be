@@ -1,16 +1,14 @@
 package com.diepau1312.financeTrackerBE.dto.ai;
 
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Size;
 import lombok.Data;
 
 @Data
 public class AIParseRequest {
   // Text người dùng nhập: "ăn sáng 45k", "lương tháng 20tr"
   @NotBlank
+  @Size(max = 500)
   private String text;
-
-  // API key Gemini — lấy từ frontend (lưu localStorage phía client)
-  // KHÔNG lưu trên server → user tự quản lý key của mình
-  @NotBlank
-  private String geminiApiKey;
+  // Key Gemini lấy ở server (app.gemini.api-key), client không gửi key.
 }

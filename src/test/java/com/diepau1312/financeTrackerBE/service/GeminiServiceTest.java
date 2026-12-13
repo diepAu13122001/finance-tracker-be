@@ -2,16 +2,19 @@ package com.diepau1312.financeTrackerBE.service;
 
 import com.diepau1312.financeTrackerBE.dto.ai.AIParseResponse;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.web.reactive.function.client.WebClient;
+import reactor.core.publisher.Mono;
 
 import static org.assertj.core.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.*;
 
 @ExtendWith(MockitoExtension.class)
@@ -19,30 +22,63 @@ import static org.mockito.Mockito.*;
 @MockitoSettings(strictness = Strictness.LENIENT)
 class GeminiServiceTest {
 
-  private GeminiService geminiService;
-  private ObjectMapper objectMapper = new ObjectMapper();
+  private final ObjectMapper objectMapper = new ObjectMapper();
+
+  /** WebClient giả: trả body cho trước, hoặc ném lỗi nếu error != null. */
+  @SuppressWarnings({"unchecked", "rawtypes"})
+  private WebClient.Builder fakeClient(String body, RuntimeException error) {
+    WebClient.Builder builder = mock(WebClient.Builder.class);
+    WebClient client = mock(WebClient.class);
+    WebClient.RequestBodyUriSpec uriSpec = mock(WebClient.RequestBodyUriSpec.class);
+    WebClient.RequestBodySpec bodySpec = mock(WebClient.RequestBodySpec.class);
+    WebClient.RequestHeadersSpec headersSpec = mock(WebClient.RequestHeadersSpec.class);
+    WebClient.ResponseSpec responseSpec = mock(WebClient.ResponseSpec.class);
+
+    when(builder.build()).thenReturn(client);
+    when(client.post()).thenReturn(uriSpec);
+    when(uriSpec.uri(anyString())).thenReturn(bodySpec);
+    when(bodySpec.headers(any())).thenReturn(bodySpec);
+    when(bodySpec.bodyValue(any())).thenReturn(headersSpec);
+    when(headersSpec.retrieve()).thenReturn(responseSpec);
+    when(responseSpec.onStatus(any(), any())).thenReturn(responseSpec);
+    when(responseSpec.bodyToMono(String.class))
+        .thenReturn(error != null ? Mono.error(error) : Mono.just(body));
+    return builder;
+  }
+
+  private GeminiService service(WebClient.Builder builder, String key) {
+    GeminiService s = new GeminiService(builder, objectMapper);
+    ReflectionTestUtils.setField(s, "apiKey", key);
+    return s;
+  }
 
   @Test
-  @DisplayName("buildPrompt chứa text người dùng nhập")
-  void buildPrompt_containsUserText() {
-    // Kiểm tra logic prompt engineering bằng cách test indirectly
-    // Khi gọi với apiKey sai → WebClient throw exception → trả về error response
-    WebClient.Builder mockBuilder = mock(WebClient.Builder.class, RETURNS_DEEP_STUBS);
-    when(mockBuilder.build().post().uri(anyString()).bodyValue(any()).retrieve().bodyToMono(String.class).block())
-        .thenThrow(new RuntimeException("Invalid API key"));
+  @DisplayName("chưa cấu hình GEMINI_API_KEY → báo lỗi thân thiện, không gọi Gemini")
+  void parseTransaction_noServerKey_returnsFriendlyError() {
+    WebClient.Builder builder = mock(WebClient.Builder.class);
 
-    geminiService = new GeminiService(mockBuilder, objectMapper);
-    AIParseResponse result = geminiService.parseTransaction("ăn sáng 45k", "wrong-key");
+    AIParseResponse result = service(builder, "").parseTransaction("ăn sáng 45k");
+
+    assertThat(result.isSuccess()).isFalse();
+    assertThat(result.getErrorMessage()).isNotBlank().doesNotContain("API key");
+    verifyNoInteractions(builder);
+  }
+
+  @Test
+  @DisplayName("Gemini lỗi → trả lỗi, giữ nguyên text người dùng, không lộ chuyện API key")
+  void parseTransaction_geminiError_returnsError() {
+    WebClient.Builder builder = fakeClient(null, new RuntimeException("INVALID_KEY"));
+
+    AIParseResponse result = service(builder, "server-key").parseTransaction("ăn sáng 45k");
 
     assertThat(result.isSuccess()).isFalse();
     assertThat(result.getRawText()).isEqualTo("ăn sáng 45k");
-    assertThat(result.getErrorMessage()).isNotBlank();
+    assertThat(result.getErrorMessage()).isNotBlank().doesNotContain("API key");
   }
 
   @Test
   @DisplayName("parse thành công với Gemini response hợp lệ")
-  void parseTransaction_validResponse_returnsCorrectData() throws Exception {
-    // Simulate Gemini API response format
+  void parseTransaction_validResponse_returnsCorrectData() {
     String fakeGeminiResponse = """
         {
           "candidates": [{
@@ -55,17 +91,50 @@ class GeminiServiceTest {
         }
         """;
 
-    WebClient.Builder mockBuilder = mock(WebClient.Builder.class, RETURNS_DEEP_STUBS);
-    when(mockBuilder.build().post().uri(anyString()).bodyValue(any()).retrieve().bodyToMono(String.class).block())
-        .thenReturn(fakeGeminiResponse);
-
-    geminiService = new GeminiService(mockBuilder, objectMapper);
-    AIParseResponse result = geminiService.parseTransaction("ăn sáng 45k", "valid-key");
+    AIParseResponse result = service(fakeClient(fakeGeminiResponse, null), "server-key")
+        .parseTransaction("ăn sáng 45k");
 
     assertThat(result.isSuccess()).isTrue();
     assertThat(result.getType()).isEqualTo("EXPENSE");
     assertThat(result.getAmount()).isEqualTo(45000L);
     assertThat(result.getNote()).isEqualTo("ăn sáng");
     assertThat(result.getSuggestedCategory()).isEqualTo("Ăn uống");
+  }
+
+  private static String geminiText(String json) {
+    return """
+        {"candidates":[{"content":{"parts":[{"text":%s}]}}]}
+        """.formatted(new com.fasterxml.jackson.databind.node.TextNode(json).toString());
+  }
+
+  @Test
+  @DisplayName("Hóa đơn: đọc được tổng tiền → giao dịch chi tiêu")
+  void parseReceipt_valid() {
+    String body = geminiText("{\"type\":\"EXPENSE\",\"amount\":254000,\"note\":\"Co.op\",\"suggestedCategory\":\"Mua sắm\"}");
+
+    AIParseResponse r = service(fakeClient(body, null), "server-key").parseReceipt("aGVsbG8=", "image/jpeg");
+
+    assertThat(r.isSuccess()).isTrue();
+    assertThat(r.getAmount()).isEqualTo(254000L);
+    assertThat(r.getNote()).isEqualTo("Co.op");
+  }
+
+  @Test
+  @DisplayName("Hóa đơn: không đọc được tổng tiền (amount 0) → báo lỗi thân thiện")
+  void parseReceipt_noTotal() {
+    String body = geminiText("{\"type\":\"EXPENSE\",\"amount\":0,\"note\":\"\",\"suggestedCategory\":\"Khác\"}");
+
+    AIParseResponse r = service(fakeClient(body, null), "server-key").parseReceipt("aGVsbG8=", "image/png");
+
+    assertThat(r.isSuccess()).isFalse();
+    assertThat(r.getErrorMessage()).contains("tổng tiền");
+  }
+
+  @Test
+  @DisplayName("Hóa đơn: chưa cấu hình key → lỗi, không gọi Gemini")
+  void parseReceipt_noKey() {
+    WebClient.Builder builder = mock(WebClient.Builder.class);
+    assertThat(service(builder, "").parseReceipt("aGVsbG8=", "image/png").isSuccess()).isFalse();
+    verifyNoInteractions(builder);
   }
 }

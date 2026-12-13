@@ -6,6 +6,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.web.reactive.function.client.WebClient;
 import reactor.core.publisher.Mono;
@@ -20,34 +21,87 @@ public class GeminiService {
 
   private static final String GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent";
 
+  private static final String NOT_CONFIGURED = "NOT_CONFIGURED";
+
   private final WebClient.Builder webClientBuilder;
   private final ObjectMapper objectMapper;
 
-  public AIParseResponse parseTransaction(String text, String apiKey) {
+  /** Key Gemini của hệ thống — từ biến môi trường GEMINI_API_KEY, không bao giờ trả về client. */
+  @Value("${app.gemini.api-key:}")
+  private String apiKey;
+
+  /** Gọi Gemini; key gửi qua header (không nằm trong URL nên không lọt vào log). */
+  private String callGemini(Map<String, Object> requestBody) {
+    if (apiKey == null || apiKey.isBlank()) {
+      throw new RuntimeException(NOT_CONFIGURED);
+    }
+    return webClientBuilder.build().post().uri(GEMINI_URL)
+        .headers(h -> h.set("x-goog-api-key", apiKey))
+        .bodyValue(requestBody)
+        .retrieve()
+        .onStatus(status -> status.value() == 429, r -> Mono.error(new RuntimeException("RATE_LIMIT")))
+        .onStatus(status -> status.value() == 400, r -> Mono.error(new RuntimeException("BAD_REQUEST")))
+        .onStatus(status -> status.value() == 403, r -> Mono.error(new RuntimeException("INVALID_KEY")))
+        .bodyToMono(String.class).block();
+  }
+
+  /** Câu báo lỗi cho người dùng — không nhắc tới API key (người dùng không quản lý key). */
+  private static String userMessage(RuntimeException e) {
+    String code = e.getMessage() == null ? "" : e.getMessage();
+    return switch (code) {
+      case "RATE_LIMIT" -> "AI đang bận, thử lại sau ít phút.";
+      case "BAD_REQUEST" -> "AI không xử lý được nội dung này, thử viết lại.";
+      default -> "AI tạm thời chưa sẵn sàng, thử lại sau.";
+    };
+  }
+
+  public AIParseResponse parseTransaction(String text) {
     String prompt = buildPrompt(text);
 
     Map<String, Object> requestBody = Map.of("contents", List.of(Map.of("parts", List.of(Map.of("text", prompt)))));
 
     try {
-      var response = webClientBuilder.build().post().uri(GEMINI_URL + "?key=" + apiKey).bodyValue(requestBody)
-          .retrieve()
-          .onStatus(status -> status.value() == 429, clientResponse -> Mono.error(new RuntimeException("RATE_LIMIT")))
-          .onStatus(status -> status.value() == 400, clientResponse -> Mono.error(new RuntimeException("BAD_REQUEST")))
-          .onStatus(status -> status.value() == 403, clientResponse -> Mono.error(new RuntimeException("INVALID_KEY")))
-          .bodyToMono(String.class).block();
+      var response = callGemini(requestBody);
 
       return parseGeminiResponse(response, text);
 
     } catch (RuntimeException e) {
-      String message = switch (e.getMessage()) {
-        case "RATE_LIMIT" -> "Gọi API quá nhanh. Đợi 1 phút rồi thử lại.";
-        case "BAD_REQUEST" -> "Request không hợp lệ. Kiểm tra lại API key.";
-        case "INVALID_KEY" -> "API key không có quyền truy cập. Kiểm tra lại.";
-        default -> "Lỗi kết nối: " + e.getMessage();
-      };
+      // Không log nội dung người dùng nhập (có thể chứa thông tin cá nhân)
+      log.warn("Gemini API error [{}]", e.getMessage());
+      return AIParseResponse.builder().success(false).rawText(text).errorMessage(userMessage(e)).build();
+    }
+  }
 
-      log.warn("Gemini API error [{}]: {}", e.getMessage(), text);
-      return AIParseResponse.builder().success(false).rawText(text).errorMessage(message).build();
+  /**
+   * Đọc ảnh hóa đơn → 1 giao dịch chi tiêu (tổng tiền, tên cửa hàng, danh mục gợi ý).
+   * Ảnh chỉ gửi tới Gemini, không lưu lại và không ghi log.
+   */
+  public AIParseResponse parseReceipt(String imageBase64, String mimeType) {
+    String prompt = """
+        Đây là ảnh hóa đơn / biên lai mua hàng ở Việt Nam. Trả về JSON thuần (không có ```json, không giải thích):
+        {"type":"EXPENSE","amount":254000,"note":"Siêu thị Co.op","suggestedCategory":"Mua sắm"}
+
+        Quy tắc:
+        - amount: TỔNG số tiền phải trả (sau giảm giá, gồm VAT), số nguyên VND
+        - note: tên cửa hàng hoặc mô tả ngắn gọn bằng tiếng Việt
+        - suggestedCategory: một trong [Ăn uống, Di chuyển, Mua sắm, Giải trí, Sức khỏe, Giáo dục, Lương, Đầu tư, Khác]
+        - Nếu không phải hóa đơn hoặc không đọc được tổng tiền: {"type":"EXPENSE","amount":0,"note":"","suggestedCategory":"Khác"}
+        """;
+
+    Map<String, Object> requestBody = Map.of("contents", List.of(Map.of("parts", List.of(
+        Map.of("inline_data", Map.of("mime_type", mimeType, "data", imageBase64)),
+        Map.of("text", prompt)))));
+
+    try {
+      AIParseResponse parsed = parseGeminiResponse(callGemini(requestBody), "");
+      if (parsed.isSuccess() && (parsed.getAmount() == null || parsed.getAmount() <= 0)) {
+        return AIParseResponse.builder().success(false).rawText("")
+            .errorMessage("Không đọc được tổng tiền trên hóa đơn, thử chụp rõ hơn.").build();
+      }
+      return parsed;
+    } catch (RuntimeException e) {
+      log.warn("Gemini receipt error [{}]", e.getMessage());
+      return AIParseResponse.builder().success(false).rawText("").errorMessage(userMessage(e)).build();
     }
   }
 
@@ -112,33 +166,21 @@ public class GeminiService {
     }
   }
 
-  public AIClassifyResponse classifyHouseholdItem(String name, String brand, String apiKey) {
+  public AIClassifyResponse classifyHouseholdItem(String name, String brand) {
     String prompt = buildClassifyPrompt(name, brand);
 
     Map<String, Object> requestBody = Map.of(
         "contents", List.of(Map.of("parts", List.of(Map.of("text", prompt)))));
 
     try {
-      var response = webClientBuilder.build()
-          .post()
-          .uri(GEMINI_URL + "?key=" + apiKey)
-          .bodyValue(requestBody)
-          .retrieve()
-          .onStatus(s -> s.value() == 429, r -> Mono.error(new RuntimeException("RATE_LIMIT")))
-          .onStatus(s -> s.value() == 403, r -> Mono.error(new RuntimeException("INVALID_KEY")))
-          .bodyToMono(String.class)
-          .block();
+      var response = callGemini(requestBody);
 
       return parseClassifyResponse(response, name);
 
     } catch (RuntimeException e) {
-      String message = switch (e.getMessage()) {
-        case "RATE_LIMIT" -> "Gọi API quá nhanh. Đợi 1 phút rồi thử lại.";
-        case "INVALID_KEY" -> "API key không hợp lệ.";
-        default -> "Lỗi kết nối: " + e.getMessage();
-      };
+      log.warn("Gemini API error [{}]", e.getMessage());
       return AIClassifyResponse.builder()
-          .success(false).errorMessage(message).build();
+          .success(false).errorMessage(userMessage(e)).build();
     }
   }
 

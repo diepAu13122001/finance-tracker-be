@@ -13,7 +13,5 @@ public class AIClassifyRequest {
     /** Thương hiệu — không bắt buộc nhưng giúp AI chính xác hơn */
     private String brand;
 
-    /** Gemini API key từ frontend (localStorage) */
-    @NotBlank
-    private String geminiApiKey;
+    // Key Gemini lấy ở server (app.gemini.api-key), client không gửi key.
 }
