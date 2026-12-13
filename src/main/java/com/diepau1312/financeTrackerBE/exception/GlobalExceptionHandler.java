@@ -2,7 +2,10 @@ package com.diepau1312.financeTrackerBE.exception;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
+import org.springframework.web.bind.MissingServletRequestParameterException;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import lombok.extern.slf4j.Slf4j;
@@ -47,6 +50,19 @@ public class GlobalExceptionHandler {
         ));
   }
 
+
+  /** Thiếu / sai kiểu tham số hoặc body JSON hỏng → 400 (trước đây rơi vào handler chung → 500). */
+  @ExceptionHandler({MissingServletRequestParameterException.class,
+      MethodArgumentTypeMismatchException.class,
+      HttpMessageNotReadableException.class})
+  public ResponseEntity<?> handleBadRequest(Exception ex) {
+    return ResponseEntity
+        .status(HttpStatus.BAD_REQUEST)
+        .body(Map.of(
+            "error", "BAD_REQUEST",
+            "message", "Yêu cầu không hợp lệ"
+        ));
+  }
 
   @ExceptionHandler(AuthException.class)
   public ResponseEntity<?> handleAuth(AuthException ex) {

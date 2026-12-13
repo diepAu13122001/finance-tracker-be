@@ -30,7 +30,7 @@ public class HouseholdAiService {
     UUID userId = user.getId();
 
     HouseholdItem currentItem = householdItemRepository.findByIdAndUserId(itemId, userId)
-        .orElseThrow(() -> new NotFoundException("Khong tim thay mat hang"));
+        .orElseThrow(() -> new NotFoundException("Không tìm thấy mặt hàng"));
 
     // Lấy lịch sử mua cùng tên, bỏ các lần không có ngày mua, sắp mới -> cũ
     List<HouseholdItem> history = householdItemRepository

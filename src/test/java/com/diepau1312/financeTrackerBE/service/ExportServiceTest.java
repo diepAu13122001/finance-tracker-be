@@ -65,8 +65,8 @@ class ExportServiceTest {
                 .source("manual").build();
 
         Page<Transaction> page = new PageImpl<>(List.of(tx));
-        when(transactionRepository.findByUserIdOrderByTransactionDateDesc(
-                eq(USER_ID), any())).thenReturn(page);
+        when(transactionRepository.findByUserIdAndDateBetween(
+                eq(USER_ID), any(), any(), any())).thenReturn(page);
 
         byte[] result = exportService.exportToExcel(null, null);
 
@@ -77,15 +77,15 @@ class ExportServiceTest {
     }
 
     @Test
-    @DisplayName("exportToExcel với danh sách rỗng — vẫn tạo file hợp lệ")
-    void exportToExcel_emptyTransactions_returnsValidFile() throws Exception {
+    @DisplayName("exportToExcel với kỳ không có giao dịch — báo lỗi, không tạo file trống")
+    void exportToExcel_emptyTransactions_throws() {
         Page<Transaction> emptyPage = new PageImpl<>(List.of());
-        when(transactionRepository.findByUserIdOrderByTransactionDateDesc(
-                eq(USER_ID), any())).thenReturn(emptyPage);
+        when(transactionRepository.findByUserIdAndDateBetween(
+                eq(USER_ID), any(), any(), any())).thenReturn(emptyPage);
 
-        byte[] result = exportService.exportToExcel(2026, 1);
-
-        assertThat(result).isNotEmpty();
+        assertThatThrownBy(() -> exportService.exportToExcel(2026, 1))
+                .isInstanceOf(com.diepau1312.financeTrackerBE.exception.AuthException.class)
+                .hasMessageContaining("không có giao dịch");
     }
 
     @Test
@@ -103,8 +103,8 @@ class ExportServiceTest {
                 .source("manual").category(cat).wallet(wallet).build();
 
         Page<Transaction> page = new PageImpl<>(List.of(tx));
-        when(transactionRepository.findByUserIdOrderByTransactionDateDesc(
-                eq(USER_ID), any())).thenReturn(page);
+        when(transactionRepository.findByUserIdAndDateBetween(
+                eq(USER_ID), any(), any(), any())).thenReturn(page);
 
         assertThatCode(() -> exportService.exportToExcel(null, null))
                 .doesNotThrowAnyException();

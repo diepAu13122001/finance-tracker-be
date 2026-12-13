@@ -141,7 +141,7 @@ class WalletServiceTest {
   void create_freeUser_atLimit_throwsPlanUpgradeRequired() {
     when(subscriptionRepository.findByUserId(USER_ID))
         .thenReturn(Optional.of(buildSubscription("FREE")));
-    when(walletRepository.countAllByUserId(USER_ID)).thenReturn(5L); // đã đủ giới hạn
+    when(walletRepository.countActiveByUserId(USER_ID)).thenReturn(5L); // đã đủ giới hạn
 
     assertThatThrownBy(() -> walletService.create(normalWalletRequest("Ví mới")))
         .isInstanceOf(PlanUpgradeRequiredException.class)
@@ -151,15 +151,17 @@ class WalletServiceTest {
   }
 
   @Test
-  @DisplayName("Free user: ví đã đóng vẫn được tính vào giới hạn")
-  void create_freeUser_cancelledWalletsCounted_throwsIfAtLimit() {
+  @DisplayName("Free user: ví đã đóng KHÔNG tính vào giới hạn (chỉ đếm ví đang hoạt động)")
+  void create_freeUser_cancelledWalletsNotCounted() {
     when(subscriptionRepository.findByUserId(USER_ID))
         .thenReturn(Optional.of(buildSubscription("FREE")));
-    // 3 active + 2 cancelled = 5 total → hết giới hạn
+    // 3 active + 2 cancelled → vẫn tạo được
+    when(walletRepository.countActiveByUserId(USER_ID)).thenReturn(3L);
     when(walletRepository.countAllByUserId(USER_ID)).thenReturn(5L);
+    when(walletRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
 
-    assertThatThrownBy(() -> walletService.create(normalWalletRequest("Ví mới")))
-        .isInstanceOf(PlanUpgradeRequiredException.class);
+    assertThatCode(() -> walletService.create(normalWalletRequest("Ví mới")))
+        .doesNotThrowAnyException();
   }
 
   @Test
