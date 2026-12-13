@@ -40,3 +40,6 @@ sql.sql
 src/main/resources/application-local.yml
 # ngrok config (chứa authtoken)
 ngrok.yml
+
+# Mật khẩu tài khoản demo do scripts/seed_demo_account.py sinh ra
+scripts/*.local.txt

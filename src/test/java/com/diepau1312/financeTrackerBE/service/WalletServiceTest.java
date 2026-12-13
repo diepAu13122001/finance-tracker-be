@@ -237,8 +237,8 @@ class WalletServiceTest {
   }
 
   @Test
-  @DisplayName("recalculateBalance DEBT wallet: không tính transfer")
-  void recalculateBalance_debtWallet_ignoresTransfer() {
+  @DisplayName("recalculateBalance thẻ tín dụng: nợ = chi − thu (khi không có chuyển tiền)")
+  void recalculateBalance_debtWallet_incomeExpenseOnly() {
     Wallet wallet = Wallet.builder().id(WALLET_ID).user(mockUser)
         .name("Thẻ tín dụng").type(WalletType.DEBT)
         .subtype(WalletSubtype.CREDIT_CARD).currentAmount(0L)
@@ -258,8 +258,30 @@ class WalletServiceTest {
     walletService.recalculateBalance(WALLET_ID);
 
     verify(walletRepository).save(argThat(w -> w.getCurrentAmount() == 2_000_000L));
-    // Không được gọi sumTransfer cho DEBT wallet
-    verify(transactionRepository, never()).sumTransferByWalletIdAndSource(any(), any());
+  }
+
+  @Test
+  @DisplayName("recalculateBalance thẻ tín dụng: chuyển tiền từ ngân hàng sang thẻ làm giảm nợ")
+  void recalculateBalance_creditCard_transferInPaysDebt() {
+    Wallet wallet = Wallet.builder().id(WALLET_ID).user(mockUser)
+        .name("Thẻ tín dụng").type(WalletType.DEBT)
+        .subtype(WalletSubtype.CREDIT_CARD).currentAmount(0L)
+        .status(WalletStatus.ACTIVE).build();
+    when(walletRepository.findById(WALLET_ID)).thenReturn(Optional.of(wallet));
+    when(walletRepository.save(any())).thenReturn(wallet);
+
+    // chi bằng thẻ 5M, rút tiền mặt từ thẻ 1M, trả thẻ bằng chuyển khoản 4,5M → còn nợ 1,5M
+    when(transactionRepository.sumAmountByWalletIdAndType(WALLET_ID,
+        com.diepau1312.financeTrackerBE.entity.Transaction.TransactionType.EXPENSE))
+        .thenReturn(5_000_000L);
+    when(transactionRepository.sumTransferByWalletIdAndSource(WALLET_ID, "transfer_out"))
+        .thenReturn(1_000_000L);
+    when(transactionRepository.sumTransferByWalletIdAndSource(WALLET_ID, "transfer_in"))
+        .thenReturn(4_500_000L);
+
+    walletService.recalculateBalance(WALLET_ID);
+
+    verify(walletRepository).save(argThat(w -> w.getCurrentAmount() == 1_500_000L));
   }
 
   @Test

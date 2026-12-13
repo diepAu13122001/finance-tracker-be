@@ -30,6 +30,29 @@ public interface CategoryRepository extends JpaRepository<Category, UUID> {
   @Query("SELECT COALESCE(SUM(t.amount), 0) FROM Transaction t WHERE t.category.id = :categoryId")
   Long sumAmountByCategoryId(@Param("categoryId") UUID categoryId);
 
+  // ── Gộp cả danh mục con (cây 2 cấp): dùng cho thống kê / ngân sách của danh mục cha ──
+  @Query("""
+          SELECT COUNT(t) FROM Transaction t JOIN t.category c LEFT JOIN c.parent p
+          WHERE c.id = :categoryId OR p.id = :categoryId
+      """)
+  long countTransactionsIncludingChildren(@Param("categoryId") UUID categoryId);
+
+  @Query("""
+          SELECT COALESCE(SUM(t.amount), 0) FROM Transaction t JOIN t.category c LEFT JOIN c.parent p
+          WHERE c.id = :categoryId OR p.id = :categoryId
+      """)
+  Long sumAmountIncludingChildren(@Param("categoryId") UUID categoryId);
+
+  @Query("""
+          SELECT COALESCE(SUM(t.amount), 0) FROM Transaction t JOIN t.category c LEFT JOIN c.parent p
+          WHERE (c.id = :categoryId OR p.id = :categoryId)
+            AND t.type = 'EXPENSE'
+            AND t.source = 'manual'
+            AND t.transactionDate >= :startDate
+            AND t.transactionDate <= :endDate
+      """)
+  Long sumExpenseByPeriodIncludingChildren(@Param("categoryId") UUID categoryId, @Param("startDate") LocalDate startDate, @Param("endDate") LocalDate endDate);
+
   @Query("SELECT COUNT(c) FROM Category c WHERE c.parent.id = :parentId")
   long countChildrenByParentId(@Param("parentId") UUID parentId);
 

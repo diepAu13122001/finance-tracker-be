@@ -136,8 +136,8 @@ class CategoryServiceTest {
     // Mỗi root cần mock thêm: children list + count + sum
     when(categoryRepository.findByParentIdOrderByNameAsc(any()))
         .thenReturn(List.of());  // không có children
-    when(categoryRepository.countTransactionsByCategoryId(any())).thenReturn(0L);
-    when(categoryRepository.sumAmountByCategoryId(any())).thenReturn(0L);
+    when(categoryRepository.countTransactionsIncludingChildren(any())).thenReturn(0L);
+    when(categoryRepository.sumAmountIncludingChildren(any())).thenReturn(0L);
 
     List<CategoryResponse> result = categoryService.getAll(null);
 
@@ -158,13 +158,37 @@ class CategoryServiceTest {
 
     when(categoryRepository.findByParentIdOrderByNameAsc(any()))
         .thenReturn(List.of());
-    when(categoryRepository.countTransactionsByCategoryId(any())).thenReturn(0L);
-    when(categoryRepository.sumAmountByCategoryId(any())).thenReturn(0L);
+    when(categoryRepository.countTransactionsIncludingChildren(any())).thenReturn(0L);
+    when(categoryRepository.sumAmountIncludingChildren(any())).thenReturn(0L);
 
     List<CategoryResponse> result = categoryService.getAll(TransactionType.EXPENSE);
 
     assertThat(result).hasSize(1);
     assertThat(result.get(0).getType()).isEqualTo(TransactionType.EXPENSE);
+  }
+
+  @Test
+  @DisplayName("GetAll: danh mục cha tính ngân sách gộp cả chi tiêu của danh mục con")
+  void getAll_parentBudgetIncludesChildrenSpending() {
+    UUID parentId = UUID.randomUUID();
+    Category parent = Category.builder().id(parentId).user(mockUser)
+        .name("Ăn uống").type(TransactionType.EXPENSE).parent(null)
+        .monthlyBudget(4_000_000L).build();
+    Category child = Category.builder().id(UUID.randomUUID()).user(mockUser)
+        .name("Cơm trưa").type(TransactionType.EXPENSE).parent(parent).build();
+
+    when(categoryRepository.findRootsByUserId(USER_ID, TransactionType.EXPENSE)).thenReturn(List.of(parent));
+    when(categoryRepository.findByParentIdOrderByNameAsc(parentId)).thenReturn(List.of(child));
+    when(categoryRepository.countTransactionsIncludingChildren(any())).thenReturn(0L);
+    when(categoryRepository.sumAmountIncludingChildren(any())).thenReturn(0L);
+    // 3tr chi ở danh mục con "Cơm trưa" → cha "Ăn uống" dùng 75% ngân sách
+    when(categoryRepository.sumExpenseByPeriodIncludingChildren(eq(parentId), any(), any())).thenReturn(3_000_000L);
+
+    CategoryResponse result = categoryService.getAll(TransactionType.EXPENSE).get(0);
+
+    assertThat(result.getCurrentMonthSpent()).isEqualTo(3_000_000L);
+    assertThat(result.getBudgetProgressPercent()).isEqualTo(75.0);
+    verify(categoryRepository, never()).sumExpenseByPeriod(eq(parentId), any(), any());
   }
 
   @Test
