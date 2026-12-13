@@ -48,7 +48,7 @@ public class HouseholdService {
 
   private User getCurrentUser() {
     return userRepo.findByEmail(SecurityUtil.getCurrentUserEmail())
-        .orElseThrow(() -> new NotFoundException("User khong ton tai"));
+        .orElseThrow(() -> new NotFoundException("Không tìm thấy user"));
   }
 
   @Transactional(readOnly = true)
@@ -72,7 +72,7 @@ public class HouseholdService {
   public HouseholdItemResponse getById(UUID id) {
     UUID userId = getCurrentUser().getId();
     HouseholdItem item = householdRepo.findByIdAndUserId(id, userId)
-        .orElseThrow(() -> new NotFoundException("Khong tim thay mat hang"));
+        .orElseThrow(() -> new NotFoundException("Không tìm thấy mặt hàng"));
     return HouseholdItemResponse.from(item);
   }
 
@@ -106,7 +106,7 @@ public class HouseholdService {
   public HouseholdItemResponse update(UUID id, HouseholdItemRequest request) {
     UUID userId = getCurrentUser().getId();
     HouseholdItem item = householdRepo.findByIdAndUserId(id, userId)
-        .orElseThrow(() -> new NotFoundException("Khong tim thay mat hang"));
+        .orElseThrow(() -> new NotFoundException("Không tìm thấy mặt hàng"));
 
     item.setName(request.getName().trim());
     item.setBrand(blankToNull(request.getBrand()));
@@ -127,7 +127,7 @@ public class HouseholdService {
   public HouseholdItemResponse updateStatus(UUID id, ItemStatus newStatus) {
     UUID userId = getCurrentUser().getId();
     HouseholdItem item = householdRepo.findByIdAndUserId(id, userId)
-        .orElseThrow(() -> new NotFoundException("Khong tim thay mat hang"));
+        .orElseThrow(() -> new NotFoundException("Không tìm thấy mặt hàng"));
     item.setStatus(newStatus);
     return HouseholdItemResponse.from(householdRepo.save(item));
   }
@@ -136,7 +136,7 @@ public class HouseholdService {
   public void delete(UUID id) {
     UUID userId = getCurrentUser().getId();
     HouseholdItem item = householdRepo.findByIdAndUserId(id, userId)
-        .orElseThrow(() -> new NotFoundException("Khong tim thay mat hang"));
+        .orElseThrow(() -> new NotFoundException("Không tìm thấy mặt hàng"));
     householdRepo.delete(item);
   }
 
@@ -144,7 +144,7 @@ public class HouseholdService {
   public void addReview(UUID itemId, ReviewRequest request) {
     User user = getCurrentUser();
     HouseholdItem item = householdRepo.findByIdAndUserId(itemId, user.getId())
-        .orElseThrow(() -> new NotFoundException("Khong tim thay mat hang"));
+        .orElseThrow(() -> new NotFoundException("Không tìm thấy mặt hàng"));
 
     ItemReview review = reviewRepo.findByItemIdAndUserId(itemId, user.getId())
         .orElse(ItemReview.builder().item(item).user(user).build());
@@ -159,7 +159,7 @@ public class HouseholdService {
   public HouseholdItemResponse saveAiCategory(UUID itemId, String aiCategory) {
     UUID userId = getCurrentUser().getId();
     HouseholdItem item = householdRepo.findByIdAndUserId(itemId, userId)
-        .orElseThrow(() -> new NotFoundException("Khong tim thay mat hang"));
+        .orElseThrow(() -> new NotFoundException("Không tìm thấy mặt hàng"));
     item.setAiCategory(aiCategory);
     return HouseholdItemResponse.from(householdRepo.save(item));
   }

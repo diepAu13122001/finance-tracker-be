@@ -45,6 +45,9 @@ class AiClassificationTest {
       var f = GeminiService.class.getDeclaredField("objectMapper");
       f.setAccessible(true);
       f.set(geminiService, objectMapper);
+      var k = GeminiService.class.getDeclaredField("apiKey");
+      k.setAccessible(true);
+      k.set(geminiService, "server-key");
     } catch (Exception e) {
       // ignore — thực tế ObjectMapper được inject qua constructor
     }
@@ -58,7 +61,7 @@ class AiClassificationTest {
           "candidates": [{
             "content": {
               "parts": [{
-                "text": "{\\\\"category\\\\":\\\\"SKINCARE\\\\",\\\\"subcategory\\\\":\\\\"Skincare - Làm sạch\\\\",\\\\"reasoning\\\\":\\\\"Sữa rửa mặt là sản phẩm chăm sóc da\\\\"}"
+                "text": "{\\"category\\":\\"SKINCARE\\",\\"subcategory\\":\\"Skincare - Làm sạch\\",\\"reasoning\\":\\"Sữa rửa mặt là sản phẩm chăm sóc da\\"}"
               }]
             }
           }]
@@ -68,13 +71,14 @@ class AiClassificationTest {
     when(webClientBuilder.build()).thenReturn(webClient);
     when(webClient.post()).thenReturn(requestBodyUriSpec);
     when(requestBodyUriSpec.uri(anyString())).thenReturn(requestBodySpec);
+    when(requestBodySpec.headers(any())).thenReturn(requestBodySpec);
     when(requestBodySpec.bodyValue(any())).thenReturn(headersSpec);
     when(headersSpec.retrieve()).thenReturn(responseSpec);
     when(responseSpec.onStatus(any(), any())).thenReturn(responseSpec);
     when(responseSpec.bodyToMono(String.class)).thenReturn(Mono.just(geminiResponse));
 
     AIClassifyResponse result = geminiService.classifyHouseholdItem(
-        "Sữa rửa mặt La Roche-Posay", "La Roche-Posay", "fake-key");
+        "Sữa rửa mặt La Roche-Posay", "La Roche-Posay");
 
     assertThat(result.isSuccess()).isTrue();
     assertThat(result.getCategory()).isEqualTo("SKINCARE");
@@ -87,16 +91,17 @@ class AiClassificationTest {
     when(webClientBuilder.build()).thenReturn(webClient);
     when(webClient.post()).thenReturn(requestBodyUriSpec);
     when(requestBodyUriSpec.uri(anyString())).thenReturn(requestBodySpec);
+    when(requestBodySpec.headers(any())).thenReturn(requestBodySpec);
     when(requestBodySpec.bodyValue(any())).thenReturn(headersSpec);
     when(headersSpec.retrieve()).thenReturn(responseSpec);
     when(responseSpec.onStatus(any(), any())).thenAnswer(inv -> {
       throw new RuntimeException("INVALID_KEY");
     });
 
-    AIClassifyResponse result = geminiService.classifyHouseholdItem("Test product", null, "wrong-key");
+    AIClassifyResponse result = geminiService.classifyHouseholdItem("Test product", null);
 
     assertThat(result.isSuccess()).isFalse();
-    assertThat(result.getErrorMessage()).contains("API key");
+    assertThat(result.getErrorMessage()).isNotBlank().doesNotContain("API key");
   }
 
   @Test
@@ -113,12 +118,13 @@ class AiClassificationTest {
     when(webClientBuilder.build()).thenReturn(webClient);
     when(webClient.post()).thenReturn(requestBodyUriSpec);
     when(requestBodyUriSpec.uri(anyString())).thenReturn(requestBodySpec);
+    when(requestBodySpec.headers(any())).thenReturn(requestBodySpec);
     when(requestBodySpec.bodyValue(any())).thenReturn(headersSpec);
     when(headersSpec.retrieve()).thenReturn(responseSpec);
     when(responseSpec.onStatus(any(), any())).thenReturn(responseSpec);
     when(responseSpec.bodyToMono(String.class)).thenReturn(Mono.just(badResponse));
 
-    AIClassifyResponse result = geminiService.classifyHouseholdItem("Test", null, "fake-key");
+    AIClassifyResponse result = geminiService.classifyHouseholdItem("Test", null);
 
     assertThat(result.isSuccess()).isFalse();
     assertThat(result.getErrorMessage()).isNotBlank();

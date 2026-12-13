@@ -141,7 +141,7 @@ class WalletServiceTest {
   void create_freeUser_atLimit_throwsPlanUpgradeRequired() {
     when(subscriptionRepository.findByUserId(USER_ID))
         .thenReturn(Optional.of(buildSubscription("FREE")));
-    when(walletRepository.countAllByUserId(USER_ID)).thenReturn(5L); // đã đủ giới hạn
+    when(walletRepository.countActiveByUserId(USER_ID)).thenReturn(5L); // đã đủ giới hạn
 
     assertThatThrownBy(() -> walletService.create(normalWalletRequest("Ví mới")))
         .isInstanceOf(PlanUpgradeRequiredException.class)
@@ -151,15 +151,17 @@ class WalletServiceTest {
   }
 
   @Test
-  @DisplayName("Free user: ví đã đóng vẫn được tính vào giới hạn")
-  void create_freeUser_cancelledWalletsCounted_throwsIfAtLimit() {
+  @DisplayName("Free user: ví đã đóng KHÔNG tính vào giới hạn (chỉ đếm ví đang hoạt động)")
+  void create_freeUser_cancelledWalletsNotCounted() {
     when(subscriptionRepository.findByUserId(USER_ID))
         .thenReturn(Optional.of(buildSubscription("FREE")));
-    // 3 active + 2 cancelled = 5 total → hết giới hạn
+    // 3 active + 2 cancelled → vẫn tạo được
+    when(walletRepository.countActiveByUserId(USER_ID)).thenReturn(3L);
     when(walletRepository.countAllByUserId(USER_ID)).thenReturn(5L);
+    when(walletRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
 
-    assertThatThrownBy(() -> walletService.create(normalWalletRequest("Ví mới")))
-        .isInstanceOf(PlanUpgradeRequiredException.class);
+    assertThatCode(() -> walletService.create(normalWalletRequest("Ví mới")))
+        .doesNotThrowAnyException();
   }
 
   @Test
@@ -235,8 +237,8 @@ class WalletServiceTest {
   }
 
   @Test
-  @DisplayName("recalculateBalance DEBT wallet: không tính transfer")
-  void recalculateBalance_debtWallet_ignoresTransfer() {
+  @DisplayName("recalculateBalance thẻ tín dụng: nợ = chi − thu (khi không có chuyển tiền)")
+  void recalculateBalance_debtWallet_incomeExpenseOnly() {
     Wallet wallet = Wallet.builder().id(WALLET_ID).user(mockUser)
         .name("Thẻ tín dụng").type(WalletType.DEBT)
         .subtype(WalletSubtype.CREDIT_CARD).currentAmount(0L)
@@ -256,8 +258,30 @@ class WalletServiceTest {
     walletService.recalculateBalance(WALLET_ID);
 
     verify(walletRepository).save(argThat(w -> w.getCurrentAmount() == 2_000_000L));
-    // Không được gọi sumTransfer cho DEBT wallet
-    verify(transactionRepository, never()).sumTransferByWalletIdAndSource(any(), any());
+  }
+
+  @Test
+  @DisplayName("recalculateBalance thẻ tín dụng: chuyển tiền từ ngân hàng sang thẻ làm giảm nợ")
+  void recalculateBalance_creditCard_transferInPaysDebt() {
+    Wallet wallet = Wallet.builder().id(WALLET_ID).user(mockUser)
+        .name("Thẻ tín dụng").type(WalletType.DEBT)
+        .subtype(WalletSubtype.CREDIT_CARD).currentAmount(0L)
+        .status(WalletStatus.ACTIVE).build();
+    when(walletRepository.findById(WALLET_ID)).thenReturn(Optional.of(wallet));
+    when(walletRepository.save(any())).thenReturn(wallet);
+
+    // chi bằng thẻ 5M, rút tiền mặt từ thẻ 1M, trả thẻ bằng chuyển khoản 4,5M → còn nợ 1,5M
+    when(transactionRepository.sumAmountByWalletIdAndType(WALLET_ID,
+        com.diepau1312.financeTrackerBE.entity.Transaction.TransactionType.EXPENSE))
+        .thenReturn(5_000_000L);
+    when(transactionRepository.sumTransferByWalletIdAndSource(WALLET_ID, "transfer_out"))
+        .thenReturn(1_000_000L);
+    when(transactionRepository.sumTransferByWalletIdAndSource(WALLET_ID, "transfer_in"))
+        .thenReturn(4_500_000L);
+
+    walletService.recalculateBalance(WALLET_ID);
+
+    verify(walletRepository).save(argThat(w -> w.getCurrentAmount() == 1_500_000L));
   }
 
   @Test

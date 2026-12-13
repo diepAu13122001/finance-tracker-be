@@ -1,4 +1,5 @@
-# application.yml — thêm default values để tránh null khi chạy local
+# application.yml — bí mật (mật khẩu DB, JWT, payOS) KHÔNG có giá trị mặc định:
+# đặt qua biến môi trường (.env / Railway) hoặc application-local.yml (không commit).
 spring:
   application:
     name: finance-tracker
@@ -6,7 +7,7 @@ spring:
   datasource:
     url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5432/finance_tracker}
     username: ${SPRING_DATASOURCE_USERNAME:prostgre}
-    password: ${SPRING_DATASOURCE_PASSWORD:1234}
+    password: ${SPRING_DATASOURCE_PASSWORD:}
     driver-class-name: org.postgresql.Driver
 
   jpa:
@@ -42,11 +43,15 @@ server:
 
 app:
   jwt:
-    secret: ${APP_JWT_SECRET:8d90d5d6-be52-478a-8037-9c2bab86f0cd}
+    secret: ${APP_JWT_SECRET:}
     expiration-ms: 900000
     refresh-expiration-ms: 604800000
   cors:
     allowed-origins: ${APP_CORS_ORIGINS:http://localhost:5173,http://localhost:3000}
+  # Key Gemini của hệ thống (không có mặc định). AI dùng theo gói: Plus/Premium,
+  # người dùng không phải nhập key nữa.
+  gemini:
+    api-key: ${GEMINI_API_KEY:}
 
 springdoc:
   swagger-ui:
@@ -56,8 +61,10 @@ springdoc:
     path: /v3/api-docs
 
 payos:
-  client-id: ${PAYOS_CLIENT_ID:7d902b74-f645-4b78-b8d7-34ff18ed244b}
-  api-key: ${PAYOS_API_KEY:ded11c19-3c6c-41ce-a032-7e0a78650de5}
-  checksum-key: ${PAYOS_CHECKSUM_KEY:65cf4f17b5604230b8b971e2b53a4c1e71da81e14d007bc547ee0fe3d011e03f}
+  client-id: ${PAYOS_CLIENT_ID:}
+  api-key: ${PAYOS_API_KEY:}
+  checksum-key: ${PAYOS_CHECKSUM_KEY:}
   return-url: ${PAYOS_RETURN_URL:http://localhost:5173/payment/success}
+  # true = giả lập thanh toán (chỉ dùng khi chạy local, không gọi payOS)
+  simulate: ${PAYMENT_SIMULATE:false}
   cancel-url: ${PAYOS_CANCEL_URL:http://localhost:5173/payment/cancel}

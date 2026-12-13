@@ -233,23 +233,28 @@ public class WalletService {
 
             } else if (wallet.getSubtype() == Wallet.WalletSubtype.INSTALLMENT) {
                 // INSTALLMENT: còn lại = khoản vay ban đầu − đã trả
+                // (trả bằng khoản THU trên ví này hoặc chuyển tiền từ ví khác sang)
                 long initial = wallet.getInitialAmount() != null ? wallet.getInitialAmount() : 0L;
-                Long paid = transactionRepository.sumAmountByWalletIdAndType(walletId, TransactionType.INCOME);
-                long paidAmount = paid != null ? paid : 0L;
+                long paidAmount = nz(transactionRepository.sumAmountByWalletIdAndType(walletId, TransactionType.INCOME))
+                        + nz(transactionRepository.sumTransferByWalletIdAndSource(walletId, "transfer_in"));
                 newBalance = Math.max(0L, initial - paidAmount); // không âm
 
             } else {
-                // DEBT CREDIT_CARD: số nợ = đã dùng − đã trả
-                Long income = transactionRepository.sumAmountByWalletIdAndType(walletId, TransactionType.INCOME);
-                Long expense = transactionRepository.sumAmountByWalletIdAndType(walletId, TransactionType.EXPENSE);
-                long inc = income != null ? income : 0L;
-                long exp = expense != null ? expense : 0L;
-                newBalance = Math.max(0L, exp - inc);
+                // DEBT CREDIT_CARD: số nợ = đã dùng (chi + rút/chuyển ra) − đã trả (thu + chuyển vào)
+                long used = nz(transactionRepository.sumAmountByWalletIdAndType(walletId, TransactionType.EXPENSE))
+                        + nz(transactionRepository.sumTransferByWalletIdAndSource(walletId, "transfer_out"));
+                long paid = nz(transactionRepository.sumAmountByWalletIdAndType(walletId, TransactionType.INCOME))
+                        + nz(transactionRepository.sumTransferByWalletIdAndSource(walletId, "transfer_in"));
+                newBalance = Math.max(0L, used - paid);
             }
 
             wallet.setCurrentAmount(newBalance);
             walletRepository.save(wallet);
         });
+    }
+
+    private static long nz(Long v) {
+        return v != null ? v : 0L;
     }
 
     @Transactional

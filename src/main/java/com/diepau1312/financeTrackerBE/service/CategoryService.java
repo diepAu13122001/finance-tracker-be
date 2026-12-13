@@ -93,12 +93,13 @@ public class CategoryService {
   private CategoryResponse buildResponse(
       Category cat, LocalDate[] currentPeriod, LocalDate[] previousPeriod) {
 
-    Long txCount = categoryRepository.countTransactionsByCategoryId(cat.getId());
-    Long totalAmount = categoryRepository.sumAmountByCategoryId(cat.getId());
+    // Danh mục cha tính gộp cả giao dịch của danh mục con (ngân sách cha bao trùm các con)
+    Long txCount = categoryRepository.countTransactionsIncludingChildren(cat.getId());
+    Long totalAmount = categoryRepository.sumAmountIncludingChildren(cat.getId());
 
     // EXPENSE mới tính spent + rollover, INCOME không có budget
     Long currentSpent = cat.getType() == TransactionType.EXPENSE
-        ? categoryRepository.sumExpenseByPeriod(cat.getId(), currentPeriod[0], currentPeriod[1])
+        ? categoryRepository.sumExpenseByPeriodIncludingChildren(cat.getId(), currentPeriod[0], currentPeriod[1])
         : 0L;
 
     long rollover = cat.getType() == TransactionType.EXPENSE
@@ -129,8 +130,8 @@ public class CategoryService {
     // Budget mới bắt đầu áp dụng từ kỳ này hoặc tương lai → kỳ trước CHƯA có budget
     if (startedAt.isAfter(previousPeriod[0])) return 0L;
 
-    // Tính rollover = budget - spent tháng trước
-    Long prevSpent = categoryRepository.sumExpenseByPeriod(
+    // Tính rollover = budget - spent tháng trước (gộp cả danh mục con)
+    Long prevSpent = categoryRepository.sumExpenseByPeriodIncludingChildren(
         category.getId(), previousPeriod[0], previousPeriod[1]);
     long spent = prevSpent != null ? prevSpent : 0L;
 

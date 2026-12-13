@@ -3,11 +3,13 @@ package com.diepau1312.financeTrackerBE.service;
 import com.diepau1312.financeTrackerBE.dto.payment.PaymentLinkResponse;
 import com.diepau1312.financeTrackerBE.entity.*;
 import com.diepau1312.financeTrackerBE.exception.AuthException;
+import com.diepau1312.financeTrackerBE.exception.ForbiddenException;
 import com.diepau1312.financeTrackerBE.exception.NotFoundException;
 import com.diepau1312.financeTrackerBE.repository.*;
 import com.diepau1312.financeTrackerBE.security.SecurityUtil;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -23,7 +25,8 @@ import java.time.LocalDateTime;
 @Slf4j
 public class PaymentService {
 
-  private final PayOS payOS;
+  // Không có khóa payOS (chạy local) thì bean không tồn tại → dùng ObjectProvider
+  private final ObjectProvider<PayOS> payOSProvider;
   private final UserRepository userRepository;
   private final PaymentHistoryRepository paymentRepository;
   private final SubscriptionPlanRepository planRepository;
@@ -34,6 +37,10 @@ public class PaymentService {
 
   @Value("${payos.cancel-url}")
   private String cancelUrl;
+
+  /** true = giả lập thanh toán khi chạy local: không gọi payOS, người dùng tự bấm xác nhận. */
+  @Value("${payos.simulate:false}")
+  private boolean simulate;
 
   /**
    * Tạo link thanh toán PayOS cho 1 plan cụ thể.
@@ -59,6 +66,15 @@ public class PaymentService {
     }
 
     long orderCode = System.currentTimeMillis();
+
+    if (simulate) {
+      return createSimulatedLink(user, plan, orderCode);
+    }
+
+    PayOS payOS = payOSProvider.getIfAvailable();
+    if (payOS == null) {
+      throw new IllegalStateException("Chưa cấu hình thanh toán payOS");
+    }
     CreatePaymentLinkResponse response = null;
 
     try {
@@ -106,11 +122,11 @@ public class PaymentService {
 
       // ✅ Nếu PayOS đã tạo link nhưng verify thất bại → hủy link để tránh rác
       if (response != null) {
-        cancelPayOSLinkSilently(orderCode);
+        cancelPayOSLinkSilently(payOS, orderCode);
       } else {
         // response null nghĩa là PayOS vẫn có thể đã tạo (exception xảy ra khi parse/verify)
         // Dùng orderCode để cancel phòng ngừa
-        cancelPayOSLinkSilently(orderCode);
+        cancelPayOSLinkSilently(payOS, orderCode);
       }
 
       throw new RuntimeException("Không thể tạo link thanh toán: " + e.getMessage());
@@ -121,12 +137,56 @@ public class PaymentService {
    * Hủy PayOS link không throw exception — chỉ log lỗi
    * Tránh làm mất error gốc khi đang xử lý catch
    */
-  private void cancelPayOSLinkSilently(long orderCode) {
+  private void cancelPayOSLinkSilently(PayOS payOS, long orderCode) {
     try {
       payOS.paymentRequests().cancel(orderCode, "Auto-cancel do lỗi tạo link");
       log.warn("Auto-cancelled PayOS link: orderCode={}", orderCode);
     } catch (Exception cancelEx) {
       log.error("Failed to auto-cancel PayOS link: orderCode={}, reason={}", orderCode, cancelEx.getMessage());
+    }
+  }
+
+  // ─── Giả lập thanh toán (chỉ khi payos.simulate = true) ────────────────────
+
+  private PaymentLinkResponse createSimulatedLink(User user, SubscriptionPlan plan, long orderCode) {
+    paymentRepository.save(PaymentHistory.builder()
+        .user(user)
+        .planId(plan.getId())
+        .amountVnd(plan.getPriceVnd())
+        .status("PENDING")
+        .payosOrderId(String.valueOf(orderCode))
+        .build());
+    log.info("Simulated payment link: orderCode={}, plan={}", orderCode, plan.getId());
+    // Đường dẫn tương đối → frontend mở trang thanh toán giả của chính nó
+    return PaymentLinkResponse.builder()
+        .checkoutUrl("/payment/simulate?orderCode=" + orderCode + "&plan=" + plan.getId()
+            + "&amount=" + plan.getPriceVnd())
+        .orderCode(String.valueOf(orderCode))
+        .build();
+  }
+
+  /** Người dùng bấm "Thanh toán thành công" trên trang giả lập. */
+  @Transactional
+  public void confirmSimulated(String orderCode) {
+    requireOwnSimulatedPayment(orderCode);
+    activateSubscription(orderCode);
+  }
+
+  /** Người dùng bấm "Hủy" trên trang giả lập. */
+  @Transactional
+  public void cancelSimulated(String orderCode) {
+    requireOwnSimulatedPayment(orderCode);
+    markPaymentFailed(orderCode, "CANCELLED");
+  }
+
+  private void requireOwnSimulatedPayment(String orderCode) {
+    if (!simulate) {
+      throw new NotFoundException("Không tìm thấy giao dịch");
+    }
+    PaymentHistory payment = paymentRepository.findByPayosOrderId(orderCode)
+        .orElseThrow(() -> new NotFoundException("Không tìm thấy giao dịch"));
+    if (!payment.getUser().getEmail().equals(SecurityUtil.getCurrentUserEmail())) {
+      throw new ForbiddenException("Không có quyền với giao dịch này");
     }
   }
 
