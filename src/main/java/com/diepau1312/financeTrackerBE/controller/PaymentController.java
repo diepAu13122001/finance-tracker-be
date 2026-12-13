@@ -24,4 +24,18 @@ public class PaymentController {
       @Valid @RequestBody CreatePaymentRequest request) {
     return ResponseEntity.ok(paymentService.createPaymentLink(request.getPlanId()));
   }
+
+  @Operation(summary = "Xác nhận thanh toán giả lập (chỉ khi chạy local với PAYMENT_SIMULATE=true)")
+  @PostMapping("/simulate/{orderCode}/confirm")
+  public ResponseEntity<Void> confirmSimulated(@PathVariable String orderCode) {
+    paymentService.confirmSimulated(orderCode);
+    return ResponseEntity.noContent().build();
+  }
+
+  @Operation(summary = "Hủy thanh toán giả lập (chỉ khi chạy local với PAYMENT_SIMULATE=true)")
+  @PostMapping("/simulate/{orderCode}/cancel")
+  public ResponseEntity<Void> cancelSimulated(@PathVariable String orderCode) {
+    paymentService.cancelSimulated(orderCode);
+    return ResponseEntity.noContent().build();
+  }
 }
