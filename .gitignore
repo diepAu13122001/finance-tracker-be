@@ -38,3 +38,5 @@ application-local.yml
 sql.sql
 # Application configs có thông tin nhạy cảm
 src/main/resources/application-local.yml
+# ngrok config (chứa authtoken)
+ngrok.yml
