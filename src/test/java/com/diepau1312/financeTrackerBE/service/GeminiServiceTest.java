@@ -175,4 +175,13 @@ class GeminiServiceTest {
       assertThat(r.error()).contains("AI đang bận");
     });
   }
+
+  @Test
+  void modelUrl_usesConfiguredModel_andRejectsPathInjection() {
+    assertThat(GeminiService.modelUrl("gemini-3.5-flash-lite"))
+        .isEqualTo("https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent");
+    assertThat(GeminiService.modelUrl(" ")).contains("/gemini-2.5-flash:generateContent");
+    org.assertj.core.api.Assertions.assertThatThrownBy(() -> GeminiService.modelUrl("../../evil?x=1"))
+        .isInstanceOf(IllegalStateException.class);
+  }
 }

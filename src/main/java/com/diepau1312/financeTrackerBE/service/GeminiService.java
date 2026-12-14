@@ -19,7 +19,7 @@ import java.util.List;
 @RequiredArgsConstructor
 public class GeminiService {
 
-  private static final String GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent";
+  private static final String GEMINI_BASE = "https://generativelanguage.googleapis.com/v1beta/models/";
 
   private static final String NOT_CONFIGURED = "NOT_CONFIGURED";
 
@@ -30,12 +30,26 @@ public class GeminiService {
   @Value("${app.gemini.api-key:}")
   private String apiKey;
 
+  /**
+   * Model Gemini (biến môi trường GEMINI_MODEL). gemini-2.5-flash đã ngừng từ 01/12/2026 và được Google
+   * tự chuyển sang gemini-3.5-flash-lite — đổi model bằng biến môi trường, không cần sửa code.
+   */
+  @Value("${app.gemini.model:gemini-2.5-flash}")
+  private String model;
+
+  /** Chỉ chấp nhận tên model hợp lệ để không chèn được đường dẫn lạ vào URL */
+  static String modelUrl(String model) {
+    String m = (model == null || model.isBlank()) ? "gemini-2.5-flash" : model.trim();
+    if (!m.matches("[a-z0-9.\\-]{3,64}")) throw new IllegalStateException("GEMINI_MODEL không hợp lệ");
+    return GEMINI_BASE + m + ":generateContent";
+  }
+
   /** Gọi Gemini; key gửi qua header (không nằm trong URL nên không lọt vào log). */
   private String callGemini(Map<String, Object> requestBody) {
     if (apiKey == null || apiKey.isBlank()) {
       throw new RuntimeException(NOT_CONFIGURED);
     }
-    return webClientBuilder.build().post().uri(GEMINI_URL)
+    return webClientBuilder.build().post().uri(modelUrl(model))
         .headers(h -> h.set("x-goog-api-key", apiKey))
         .bodyValue(requestBody)
         .retrieve()
