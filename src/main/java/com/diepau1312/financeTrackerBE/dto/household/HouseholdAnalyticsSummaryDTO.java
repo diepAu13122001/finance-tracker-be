@@ -22,6 +22,6 @@ public class HouseholdAnalyticsSummaryDTO {
   // Phần trăm thay đổi so với tháng trước (dương = tăng, âm = giảm)
   private Double percentageChange;
 
-  // Chi tiết theo từng tháng + từng category (đổ vào biểu đồ cột chồng)
+  // Chi tiết theo từng tháng + từng nhóm đồ dùng (đổ vào biểu đồ cột chồng)
   private List<HouseholdAnalyticsDTO> breakdown;
 }

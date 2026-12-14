@@ -258,4 +258,15 @@ class AuthServiceTest {
         .isNotEmpty()
         .isEqualTo(msgWrongPassword);
   }
+
+  @Test
+  @DisplayName("Tài khoản chưa có mật khẩu (tạo bằng mạng xã hội) không đăng nhập bằng mật khẩu được")
+  void login_userWithoutPassword_rejected() {
+    mockUser.setPasswordHash(null);
+    when(userRepository.findByEmail(EMAIL)).thenReturn(Optional.of(mockUser));
+
+    assertThatThrownBy(() -> authService.login(loginRequest))
+        .isInstanceOf(com.diepau1312.financeTrackerBE.exception.AuthException.class);
+    verify(passwordEncoder, never()).matches(any(), any());
+  }
 }

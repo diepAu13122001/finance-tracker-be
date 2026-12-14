@@ -19,4 +19,6 @@ public class UserProfileResponse {
   private String planSource;
   /** true nếu gói tự mua là trọn đời (không có ngày hết hạn) */
   private boolean lifetime;
+  /** false = tài khoản tạo bằng Google/Facebook/Apple, chưa đặt mật khẩu */
+  private boolean hasPassword;
 }

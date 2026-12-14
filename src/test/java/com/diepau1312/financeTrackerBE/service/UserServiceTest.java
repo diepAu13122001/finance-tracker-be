@@ -182,4 +182,28 @@ class UserServiceTest {
 
         verify(userRepository, never()).save(any());
     }
+
+    @Test
+    @DisplayName("Tài khoản tạo bằng mạng xã hội (chưa có mật khẩu) đặt mật khẩu không cần mật khẩu cũ")
+    void changePassword_noPasswordYet_setsWithoutCurrent() {
+        mockUser.setPasswordHash(null);
+        when(passwordEncoder.encode("newPass456")).thenReturn("$2a$12$hashed_new");
+
+        ChangePasswordRequest req = new ChangePasswordRequest();
+        req.setNewPassword("newPass456");
+        userService.changePassword(req);
+
+        verify(userRepository).save(argThat(u -> u.getPasswordHash().equals("$2a$12$hashed_new")));
+    }
+
+    @Test
+    @DisplayName("Đã có mật khẩu mà bỏ trống mật khẩu hiện tại → từ chối")
+    void changePassword_hasPassword_missingCurrent_throws() {
+        mockUser.setPasswordHash("$2a$12$hashed_old");
+        ChangePasswordRequest req = new ChangePasswordRequest();
+        req.setNewPassword("newPass456");
+
+        assertThatThrownBy(() -> userService.changePassword(req)).isInstanceOf(AuthException.class);
+        verify(userRepository, never()).save(any());
+    }
 }

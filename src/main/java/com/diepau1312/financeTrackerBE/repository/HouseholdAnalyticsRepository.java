@@ -15,35 +15,30 @@ import java.util.UUID;
 public interface HouseholdAnalyticsRepository extends JpaRepository<HouseholdItem, UUID> {
 
   /**
-   * Tổng hợp chi tiêu theo THÁNG và theo category cho một user.
+   * Tổng hợp chi tiêu theo THÁNG và theo NHÓM đồ dùng (nhóm do người dùng tự tạo).
    * <p>
-   * to_char(date, 'YYYY-MM') -> chuyển ngày thành chuỗi "2026-06" (PostgreSQL),
-   * để gom tất cả ngày trong cùng 1 tháng vào 1 nhóm.
-   * <p>
-   * QUAN TRỌNG: phải bọc CAST(... AS String).
-   * Lý do: Hibernate 6.5 không biết trước kiểu trả về của hàm to_char
-   * (nó là hàm tự do, không đăng ký sẵn). Khi map vào constructor
-   * HouseholdAnalyticsDTO(String, ...) mà Hibernate không xác định được
-   * kiểu là String -> query fail lúc khởi động app ("Could not create query").
-   * CAST(... AS String) nói rõ cho Hibernate biết kết quả là chuỗi.
-   * <p>
-   * GROUP BY theo (tháng + category) -> mỗi tháng có nhiều dòng (mỗi category 1 dòng).
+   * LEFT JOIN để món chưa phân nhóm vẫn được tính (groupId = null).
+   * to_char(date, 'YYYY-MM') gom các ngày cùng tháng; phải bọc CAST(... AS String)
+   * vì Hibernate 6 không biết kiểu trả về của to_char.
    */
   @Query("""
           SELECT new com.diepau1312.financeTrackerBE.dto.household.HouseholdAnalyticsDTO(
               CAST(FUNCTION('to_char', h.purchaseDate, 'YYYY-MM') AS String),
-              h.category,
+              g.id,
+              g.name,
+              g.color,
               SUM(h.price),
               COUNT(h)
           )
           FROM HouseholdItem h
+          LEFT JOIN h.group g
           WHERE h.user.id IN :userIds
             AND h.purchaseDate >= :fromDate
             AND h.price IS NOT NULL
-          GROUP BY CAST(FUNCTION('to_char', h.purchaseDate, 'YYYY-MM') AS String), h.category
+          GROUP BY CAST(FUNCTION('to_char', h.purchaseDate, 'YYYY-MM') AS String), g.id, g.name, g.color
           ORDER BY CAST(FUNCTION('to_char', h.purchaseDate, 'YYYY-MM') AS String) ASC
       """)
-  List<HouseholdAnalyticsDTO> findSpendingByMonthAndCategory(
+  List<HouseholdAnalyticsDTO> findSpendingByMonthAndGroup(
       @Param("userIds") java.util.Collection<UUID> userIds,
       @Param("fromDate") LocalDate fromDate);
 

@@ -39,6 +39,7 @@ public class UserService {
         .monthStartDay(user.getMonthStartDay() != null ? user.getMonthStartDay() : 1)
         .planId(effective)
         .ownPlanId(ownPlan)
+        .hasPassword(user.getPasswordHash() != null)
         .planSource(effective.equals(ownPlan) ? "OWN" : "FAMILY")
         .lifetime(!"FREE".equals(ownPlan) && sub != null && sub.getExpiresAt() == null)
         .planStatus(sub != null ? sub.getStatus() : "ACTIVE")
@@ -69,7 +70,9 @@ public class UserService {
   public void changePassword(ChangePasswordRequest request) {
     User user = getCurrentUser();
 
-    if (!passwordEncoder.matches(request.getCurrentPassword(), user.getPasswordHash())) {
+    // Tài khoản tạo bằng mạng xã hội chưa có mật khẩu: được đặt mật khẩu lần đầu không cần mật khẩu cũ
+    if (user.getPasswordHash() != null && (request.getCurrentPassword() == null
+        || !passwordEncoder.matches(request.getCurrentPassword(), user.getPasswordHash()))) {
       throw new AuthException("Mật khẩu hiện tại không đúng");
     }
 

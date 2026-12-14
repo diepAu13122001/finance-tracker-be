@@ -6,7 +6,8 @@ import lombok.Data;
 
 @Data
 public class ChangePasswordRequest {
-  @NotBlank
+  /** Bỏ trống được khi tài khoản chưa có mật khẩu (đăng ký bằng mạng xã hội) */
+  @Size(max = 200)
   private String currentPassword;
 
   @NotBlank

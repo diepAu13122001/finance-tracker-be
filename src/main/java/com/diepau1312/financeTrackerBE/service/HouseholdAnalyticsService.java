@@ -54,7 +54,7 @@ public class HouseholdAnalyticsService {
     // Lấy dữ liệu 6 tháng gần nhất để vẽ biểu đồ
     LocalDate sixMonthsAgo = startOfCurrentMonth.minusMonths(5);
     List<HouseholdAnalyticsDTO> breakdown =
-        analyticsRepository.findSpendingByMonthAndCategory(scope, sixMonthsAgo);
+        analyticsRepository.findSpendingByMonthAndGroup(scope, sixMonthsAgo);
 
     return HouseholdAnalyticsSummaryDTO.builder()
         .currentMonthTotal(currentTotal)

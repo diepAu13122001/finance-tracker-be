@@ -42,26 +42,46 @@ public class AuthService {
       throw new AuthException("Email này đã được đăng ký");
     }
 
-    // 2. Tạo User mới
-    User user = User.builder().email(request.getEmail()).passwordHash(passwordEncoder.encode(request.getPassword())).firstName(request.getFirstName()).lastName(request.getLastName()).build();
+    User user = createAccount(request.getEmail(), passwordEncoder.encode(request.getPassword()),
+        request.getFirstName(), request.getLastName());
+    // User mới luôn ở gói FREE
+    return buildResponse(user, "FREE", "Đăng ký thành công");
+  }
 
+  /**
+   * Tạo user mới kèm gói FREE và ví "Tiền mặt" mặc định.
+   * passwordHash = null khi đăng ký bằng Google/Facebook/Apple.
+   */
+  @Transactional
+  public User createAccount(String email, String passwordHash, String firstName, String lastName) {
+    User user = User.builder().email(email).passwordHash(passwordHash).firstName(firstName).lastName(lastName).build();
     userRepository.save(user);
 
-    // 3. Lấy FREE plan từ DB (đã được seed sẵn trong V1 migration)
+    // Lấy FREE plan từ DB (đã được seed sẵn trong V1 migration)
     SubscriptionPlan freePlan = planRepository.findById("FREE").orElseThrow(() -> new RuntimeException("FREE plan không tìm thấy — kiểm tra seed data"));
-
-    // 4. Tạo subscription FREE cho user mới
     UserSubscription subscription = UserSubscription.builder().user(user).plan(freePlan).status("ACTIVE").startedAt(LocalDateTime.now()).expiresAt(null)  // FREE không bao giờ hết hạn
         .build();
 
-    // tạo ví "Tiền mặt" mặc định
     walletService.createDefaultWallet(user);
     subscriptionRepository.save(subscription);
+    return user;
+  }
 
-    // 5. Tạo JWT chứa email + planId
-    String token = jwtUtil.generateToken(user.getEmail(), freePlan.getId());
+  /** Cấp access + refresh token cho user (gói hiệu lực đọc từ DB). */
+  @Transactional(readOnly = true)
+  public AuthResponse issueTokens(User user, String message) {
+    return buildResponse(user, planResolver.effectivePlan(user), message);
+  }
 
-    return AuthResponse.builder().token(token).refreshToken(jwtUtil.generateRefreshToken(user.getEmail())).email(user.getEmail()).firstName(user.getFirstName()).planId(freePlan.getId()).message("Đăng ký thành công").build();
+  private AuthResponse buildResponse(User user, String planId, String message) {
+    return AuthResponse.builder()
+        .token(jwtUtil.generateToken(user.getEmail(), planId))
+        .refreshToken(jwtUtil.generateRefreshToken(user.getEmail()))
+        .email(user.getEmail())
+        .firstName(user.getFirstName())
+        .planId(planId)
+        .message(message)
+        .build();
   }
 
   // ─── Login ────────────────────────────────────────────────────────────────
@@ -72,7 +92,8 @@ public class AuthService {
     User user = userRepository.findByEmail(request.getEmail()).orElseThrow(() -> new AuthException("Email hoặc mật khẩu không đúng"));
 
     // 2. So sánh password
-    if (!passwordEncoder.matches(request.getPassword(), user.getPasswordHash())) {
+    // Tài khoản chỉ đăng nhập bằng mạng xã hội chưa có mật khẩu
+    if (user.getPasswordHash() == null || !passwordEncoder.matches(request.getPassword(), user.getPasswordHash())) {
       throw new AuthException("Email hoặc mật khẩu không đúng");
     }
 

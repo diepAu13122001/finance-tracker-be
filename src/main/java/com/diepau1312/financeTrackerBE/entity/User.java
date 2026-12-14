@@ -24,7 +24,8 @@ public class User {
   @Column(unique = true, nullable = false, length = 255)
   private String email;
 
-  @Column(name = "password_hash", nullable = false)
+  /** null = tài khoản chỉ đăng nhập bằng Google/Facebook/Apple, chưa đặt mật khẩu */
+  @Column(name = "password_hash")
   private String passwordHash;
 
   @Column(name = "first_name", length = 100)
