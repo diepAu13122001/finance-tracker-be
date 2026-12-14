@@ -17,8 +17,11 @@ public class HouseholdItemRequest {
   @Size(max = 100)
   private String brand;
 
-  @NotNull
-  private ItemCategory category;
+  /** Loại cố định cũ (dùng cho AI phân loại) — không bắt buộc, mặc định OTHER */
+  private ItemCategory category = ItemCategory.OTHER;
+
+  /** Nhóm tùy chỉnh của người dùng; null = chưa phân nhóm */
+  private java.util.UUID groupId;
 
   @Min(0)
   private Long price;

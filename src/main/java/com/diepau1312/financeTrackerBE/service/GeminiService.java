@@ -105,6 +105,97 @@ public class GeminiService {
     }
   }
 
+  /** Ảnh đầu vào cho AI (base64 không có tiền tố data:). */
+  public record ImageInput(String base64, String mimeType) {
+  }
+
+  /** Kết quả đọc 1 ảnh chụp màn hình giá. */
+  public record PriceReading(int index, boolean success, String name, Long price, Long originalPrice,
+                             String store, String url, java.time.LocalDate date, String error) {
+  }
+
+  /**
+   * Đọc NHIỀU ảnh chụp màn hình sản phẩm (Shopee, Lazada, Tiki, web siêu thị...) trong MỘT lần gọi
+   * → tên món, giá đang bán, nơi bán. Ảnh không được lưu/ghi log; kết quả lưu thành dữ liệu
+   * nên xem lại sau này không tốn thêm lượt AI.
+   */
+  public List<PriceReading> readPriceScreenshots(List<ImageInput> images) {
+    List<Map<String, Object>> parts = new java.util.ArrayList<>();
+    for (int i = 0; i < images.size(); i++) {
+      parts.add(Map.of("text", "Ảnh số " + i + ":"));
+      parts.add(Map.of("inline_data", Map.of("mime_type", images.get(i).mimeType(), "data", images.get(i).base64())));
+    }
+    parts.add(Map.of("text", """
+        Mỗi ảnh trên là ảnh chụp màn hình một sản phẩm đang bán (sàn TMĐT, web cửa hàng, ảnh kệ hàng có bảng giá) ở Việt Nam.
+        Trả về JSON thuần là MẢNG, mỗi ảnh đúng 1 phần tử, theo thứ tự ảnh (không có ```json, không giải thích):
+        [{"index":0,"name":"Nước giặt OMO Matic 3.6kg","price":189000,"originalPrice":239000,"store":"Shopee - OMO Official","url":"","date":null}]
+
+        Quy tắc:
+        - name: tên sản phẩm ngắn gọn, giữ thương hiệu + dung tích/khối lượng (bỏ chữ quảng cáo)
+        - price: giá đang bán thực tế sau giảm (số nguyên VND); nếu là khoảng giá thì lấy giá thấp nhất
+        - originalPrice: giá gốc bị gạch nếu có, không có thì null
+        - store: tên sàn/cửa hàng nếu thấy, không thấy thì ""
+        - url: đường link nếu hiện trong ảnh, không thấy thì ""
+        - date: ngày hiển thị trong ảnh dạng YYYY-MM-DD nếu có, không có thì null
+        - Ảnh có nhiều sản phẩm: lấy sản phẩm chính (to nhất / ở giữa)
+        - Không đọc được giá: {"index":i,"name":"","price":0,"originalPrice":null,"store":"","url":"","date":null}
+        """));
+
+    Map<String, Object> requestBody = Map.of("contents", List.of(Map.of("parts", parts)));
+    try {
+      return parsePriceReadings(callGemini(requestBody), images.size());
+    } catch (RuntimeException e) {
+      log.warn("Gemini price scan error [{}]", e.getMessage());
+      String msg = userMessage(e);
+      return java.util.stream.IntStream.range(0, images.size())
+          .mapToObj(i -> new PriceReading(i, false, null, null, null, null, null, null, msg))
+          .toList();
+    }
+  }
+
+  List<PriceReading> parsePriceReadings(String responseJson, int count) {
+    PriceReading[] out = new PriceReading[count];
+    try {
+      JsonNode root = objectMapper.readTree(responseJson);
+      String content = root.path("candidates").get(0).path("content").path("parts").get(0).path("text").asText();
+      JsonNode arr = objectMapper.readTree(stripMarkdownJson(content));
+      if (arr.isObject()) {
+        arr = objectMapper.createArrayNode().add(arr);
+      }
+      for (int pos = 0; pos < arr.size(); pos++) {
+        JsonNode n = arr.get(pos);
+        int idx = n.path("index").asInt(pos);
+        if (idx < 0 || idx >= count || out[idx] != null) idx = pos;
+        if (idx >= count) break;
+        String name = n.path("name").asText("").trim();
+        long price = n.path("price").asLong(0);
+        Long original = n.path("originalPrice").isNumber() ? n.path("originalPrice").asLong() : null;
+        java.time.LocalDate date = null;
+        String d = n.path("date").asText("");
+        if (d.matches("\\d{4}-\\d{2}-\\d{2}")) {
+          try {
+            date = java.time.LocalDate.parse(d);
+          } catch (Exception ignored) {
+            // ngày sai định dạng → bỏ qua
+          }
+        }
+        boolean ok = price > 0 && !name.isEmpty();
+        out[idx] = new PriceReading(idx, ok, name, ok ? price : null,
+            original != null && original > price ? original : null,
+            n.path("store").asText("").trim(), n.path("url").asText("").trim(), date,
+            ok ? null : "Không đọc được tên hoặc giá trong ảnh này, thử chụp rõ phần giá.");
+      }
+    } catch (Exception e) {
+      log.warn("Failed to parse price scan response: {}", e.getMessage());
+    }
+    for (int i = 0; i < count; i++) {
+      if (out[i] == null) {
+        out[i] = new PriceReading(i, false, null, null, null, null, null, null, "Không thể phân tích kết quả từ AI");
+      }
+    }
+    return List.of(out);
+  }
+
   private String buildPrompt(String text) {
     return """
         Phân tích đoạn văn tiếng Việt sau và trả về JSON thuần (không có ```json, không giải thích):

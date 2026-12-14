@@ -46,6 +46,9 @@ class AuthServiceTest {
   @Mock
   private WalletService walletService;
 
+  @Mock
+  private PlanResolver planResolver;
+
   @InjectMocks
   private AuthService authService;
 
@@ -177,8 +180,8 @@ class AuthServiceTest {
     when(userRepository.findByEmail(EMAIL)).thenReturn(Optional.of(mockUser));
     // PASSWORD_HASH khớp với mockUser.getPasswordHash()
     when(passwordEncoder.matches(PASSWORD, PASSWORD_HASH)).thenReturn(true);
-    when(subscriptionRepository.findByUserId(mockUser.getId()))
-        .thenReturn(Optional.of(subscription));
+    // Gói hiệu lực do PlanResolver tính (gồm cả quyền Premium nhờ gia đình)
+    when(planResolver.effectivePlan(mockUser)).thenReturn(subscription.getPlanId());
     when(jwtUtil.generateToken(EMAIL, "FREE")).thenReturn(JWT_TOKEN);
 
     var response = authService.login(loginRequest);

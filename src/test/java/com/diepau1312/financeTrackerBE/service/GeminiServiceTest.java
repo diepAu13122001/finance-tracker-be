@@ -137,4 +137,42 @@ class GeminiServiceTest {
     assertThat(service(builder, "").parseReceipt("aGVsbG8=", "image/png").isSuccess()).isFalse();
     verifyNoInteractions(builder);
   }
+
+  private static String geminiBody(String text) throws Exception {
+    return new ObjectMapper().writeValueAsString(java.util.Map.of("candidates", java.util.List.of(
+        java.util.Map.of("content", java.util.Map.of("parts", java.util.List.of(java.util.Map.of("text", text)))))));
+  }
+
+  @Test
+  @DisplayName("Đọc nhiều ảnh giá trong 1 lần gọi → mỗi ảnh 1 kết quả, ảnh lỗi được đánh dấu")
+  void readPriceScreenshots_multipleImages() throws Exception {
+    String json = "```json\n[{\"index\":0,\"name\":\"Nước giặt OMO 3.6kg\",\"price\":189000,\"originalPrice\":239000,"
+        + "\"store\":\"Shopee\",\"url\":\"\",\"date\":\"2026-12-01\"},"
+        + "{\"index\":1,\"name\":\"\",\"price\":0,\"originalPrice\":null,\"store\":\"\",\"url\":\"\",\"date\":null}]\n```";
+    WebClient.Builder builder = fakeClient(geminiBody(json), null);
+
+    var results = service(builder, "server-key").readPriceScreenshots(java.util.List.of(
+        new GeminiService.ImageInput("AAAA", "image/png"), new GeminiService.ImageInput("BBBB", "image/jpeg"),
+        new GeminiService.ImageInput("CCCC", "image/jpeg")));
+
+    assertThat(results).hasSize(3);
+    assertThat(results.get(0).success()).isTrue();
+    assertThat(results.get(0).price()).isEqualTo(189000L);
+    assertThat(results.get(0).originalPrice()).isEqualTo(239000L);
+    assertThat(results.get(0).date()).isEqualTo(java.time.LocalDate.of(2026, 12, 1));
+    assertThat(results.get(1).success()).isFalse();
+    assertThat(results.get(2).success()).isFalse(); // AI bỏ sót ảnh → vẫn có kết quả lỗi
+  }
+
+  @Test
+  @DisplayName("Đọc ảnh giá khi Gemini lỗi → mọi ảnh báo lỗi thân thiện")
+  void readPriceScreenshots_error() {
+    WebClient.Builder builder = fakeClient(null, new RuntimeException("RATE_LIMIT"));
+    var results = service(builder, "server-key").readPriceScreenshots(java.util.List.of(
+        new GeminiService.ImageInput("AAAA", "image/png")));
+    assertThat(results).singleElement().satisfies(r -> {
+      assertThat(r.success()).isFalse();
+      assertThat(r.error()).contains("AI đang bận");
+    });
+  }
 }

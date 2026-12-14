@@ -37,14 +37,14 @@ public interface HouseholdAnalyticsRepository extends JpaRepository<HouseholdIte
               COUNT(h)
           )
           FROM HouseholdItem h
-          WHERE h.user.id = :userId
+          WHERE h.user.id IN :userIds
             AND h.purchaseDate >= :fromDate
             AND h.price IS NOT NULL
           GROUP BY CAST(FUNCTION('to_char', h.purchaseDate, 'YYYY-MM') AS String), h.category
           ORDER BY CAST(FUNCTION('to_char', h.purchaseDate, 'YYYY-MM') AS String) ASC
       """)
   List<HouseholdAnalyticsDTO> findSpendingByMonthAndCategory(
-      @Param("userId") UUID userId,
+      @Param("userIds") java.util.Collection<UUID> userIds,
       @Param("fromDate") LocalDate fromDate);
 
   /**
@@ -54,13 +54,13 @@ public interface HouseholdAnalyticsRepository extends JpaRepository<HouseholdIte
   @Query("""
           SELECT COALESCE(SUM(h.price), 0)
           FROM HouseholdItem h
-          WHERE h.user.id = :userId
+          WHERE h.user.id IN :userIds
             AND h.purchaseDate >= :from
             AND h.purchaseDate < :to
             AND h.price IS NOT NULL
       """)
   Long sumSpendingBetween(
-      @Param("userId") UUID userId,
+      @Param("userIds") java.util.Collection<UUID> userIds,
       @Param("from") LocalDate from,
       @Param("to") LocalDate to);
 }

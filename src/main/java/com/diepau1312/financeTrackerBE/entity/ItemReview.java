@@ -3,6 +3,7 @@ package com.diepau1312.financeTrackerBE.entity;
 import jakarta.persistence.*;
 import lombok.*;
 import org.hibernate.annotations.CreationTimestamp;
+import org.hibernate.annotations.UpdateTimestamp;
 
 import java.time.LocalDateTime;
 import java.util.UUID;
@@ -40,4 +41,8 @@ public class ItemReview {
     @CreationTimestamp
     @Column(name = "reviewed_at", updatable = false)
     private LocalDateTime reviewedAt;
+
+    @UpdateTimestamp
+    @Column(name = "updated_at")
+    private LocalDateTime updatedAt;
 }

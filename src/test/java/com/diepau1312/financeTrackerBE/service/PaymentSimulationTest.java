@@ -5,6 +5,7 @@ import com.diepau1312.financeTrackerBE.entity.PaymentHistory;
 import com.diepau1312.financeTrackerBE.entity.SubscriptionPlan;
 import com.diepau1312.financeTrackerBE.entity.User;
 import com.diepau1312.financeTrackerBE.entity.UserSubscription;
+import com.diepau1312.financeTrackerBE.exception.AuthException;
 import com.diepau1312.financeTrackerBE.exception.ForbiddenException;
 import com.diepau1312.financeTrackerBE.exception.NotFoundException;
 import com.diepau1312.financeTrackerBE.repository.PaymentHistoryRepository;
@@ -39,11 +40,13 @@ class PaymentSimulationTest {
   private PaymentService service;
   private MockedStatic<SecurityUtil> security;
   private User user;
-  private final SubscriptionPlan plus = SubscriptionPlan.builder().id("PLUS").priceVnd(69_000L).build();
+  private final SubscriptionPlan plus = SubscriptionPlan.builder().id("PLUS").priceVnd(399_000L).billingCycle("LIFETIME").build();
+  private final SubscriptionPlan premium = SubscriptionPlan.builder().id("PREMIUM").priceVnd(799_000L).billingCycle("LIFETIME").build();
 
   @BeforeEach
   void setUp() {
-    service = new PaymentService(payOSProvider, userRepository, paymentRepository, planRepository, subscriptionRepository);
+    service = new PaymentService(payOSProvider, userRepository, paymentRepository, planRepository, subscriptionRepository,
+        new PlanResolver(subscriptionRepository, mock(com.diepau1312.financeTrackerBE.repository.FamilyMemberRepository.class)));
     ReflectionTestUtils.setField(service, "simulate", true);
 
     user = User.builder().id(UUID.randomUUID()).email("me@test.vn").build();
@@ -51,6 +54,7 @@ class PaymentSimulationTest {
     security.when(SecurityUtil::getCurrentUserEmail).thenReturn("me@test.vn");
     when(userRepository.findByEmail("me@test.vn")).thenReturn(Optional.of(user));
     when(planRepository.findById("PLUS")).thenReturn(Optional.of(plus));
+    lenient().when(planRepository.findById("PREMIUM")).thenReturn(Optional.of(premium));
     when(subscriptionRepository.findByUserId(user.getId())).thenReturn(Optional.empty());
   }
 
@@ -88,6 +92,47 @@ class PaymentSimulationTest {
     ArgumentCaptor<UserSubscription> sub = ArgumentCaptor.forClass(UserSubscription.class);
     verify(subscriptionRepository).save(sub.capture());
     assertThat(sub.getValue().getPlanId()).isEqualTo("PLUS");
+    // Gói trọn đời → không có ngày hết hạn
+    assertThat(sub.getValue().getExpiresAt()).isNull();
+  }
+
+  private UserSubscription lifetime(String planId) {
+    return UserSubscription.builder().user(user).status("ACTIVE")
+        .plan("PLUS".equals(planId) ? plus : premium).expiresAt(null).build();
+  }
+
+  @Test
+  @DisplayName("Đã có Plus trọn đời → Premium chỉ trả chênh lệch 400.000đ (UPGRADE)")
+  void upgradeFromLifetimePlusPaysDifference() {
+    when(subscriptionRepository.findByUserId(user.getId())).thenReturn(Optional.of(lifetime("PLUS")));
+
+    PaymentLinkResponse res = service.createPaymentLink("PREMIUM");
+
+    assertThat(res.getCheckoutUrl()).contains("amount=400000");
+    ArgumentCaptor<PaymentHistory> saved = ArgumentCaptor.forClass(PaymentHistory.class);
+    verify(paymentRepository).save(saved.capture());
+    assertThat(saved.getValue().getAmountVnd()).isEqualTo(400_000L);
+    assertThat(saved.getValue().getPurchaseType()).isEqualTo("UPGRADE");
+  }
+
+  @Test
+  @DisplayName("Mua mới Premium → giá đầy đủ 799.000đ")
+  void newPremiumFullPrice() {
+    service.createPaymentLink("PREMIUM");
+    ArgumentCaptor<PaymentHistory> saved = ArgumentCaptor.forClass(PaymentHistory.class);
+    verify(paymentRepository).save(saved.capture());
+    assertThat(saved.getValue().getAmountVnd()).isEqualTo(799_000L);
+    assertThat(saved.getValue().getPurchaseType()).isEqualTo("NEW");
+  }
+
+  @Test
+  @DisplayName("Đã có Premium trọn đời → không cho mua Plus / Premium nữa")
+  void alreadyOwnedRejected() {
+    when(subscriptionRepository.findByUserId(user.getId())).thenReturn(Optional.of(lifetime("PREMIUM")));
+
+    assertThatThrownBy(() -> service.createPaymentLink("PLUS")).isInstanceOf(AuthException.class);
+    assertThatThrownBy(() -> service.createPaymentLink("PREMIUM")).isInstanceOf(AuthException.class);
+    verify(paymentRepository, never()).save(any());
   }
 
   @Test

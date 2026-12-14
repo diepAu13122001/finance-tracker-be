@@ -24,7 +24,7 @@ public class Notification {
     @JoinColumn(name = "user_id", nullable = false)
     private User user;
 
-    /** ITEM_EXPIRING | ITEM_RESTOCK | SUBSCRIPTION_EXPIRING */
+    /** ITEM_EXPIRING | ITEM_RESTOCK | SUBSCRIPTION_EXPIRING | REMINDER_DUE | REMINDER_OVERDUE | FAMILY */
     @Column(nullable = false, length = 50)
     private String type;
 
@@ -37,6 +37,14 @@ public class Notification {
     /** UUID của household_item hoặc subscription liên quan */
     @Column(name = "related_id")
     private UUID relatedId;
+
+    /** Khóa chống trùng theo kỳ, vd "REM:<id>:2026-12-20:DUE" */
+    @Column(name = "dedupe_key", length = 150)
+    private String dedupeKey;
+
+    /** Đường dẫn FE để mở khi bấm vào, vd "/reminders" */
+    @Column(length = 200)
+    private String link;
 
     @Column(name = "is_read", nullable = false)
     @Builder.Default

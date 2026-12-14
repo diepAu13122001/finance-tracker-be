@@ -28,6 +28,7 @@ public class AuthService {
   private final UserRepository userRepository;
   private final UserSubscriptionRepository subscriptionRepository;
   private final SubscriptionPlanRepository planRepository;
+  private final PlanResolver planResolver;
   private final PasswordEncoder passwordEncoder;
   private final JwtUtil jwtUtil;
   private final WalletService walletService;
@@ -75,10 +76,8 @@ public class AuthService {
       throw new AuthException("Email hoặc mật khẩu không đúng");
     }
 
-    // 3. Lấy subscription hiện tại
-    UserSubscription subscription = subscriptionRepository.findByUserId(user.getId()).orElseThrow(() -> new RuntimeException("Không tìm thấy subscription"));
-
-    String planId = subscription.getPlanId();
+    // 3. Gói hiệu lực: gói còn hạn của chính mình, hoặc Premium nhờ tài khoản gia đình
+    String planId = planResolver.effectivePlan(user);
 
     // 4. Tạo JWT
     String token = jwtUtil.generateToken(user.getEmail(), planId);
@@ -105,9 +104,7 @@ public class AuthService {
 
     User user = userRepository.findByEmail(claims.getSubject())
         .orElseThrow(() -> new AuthException("Phiên đăng nhập đã hết hạn"));
-    String planId = subscriptionRepository.findByUserId(user.getId())
-        .map(UserSubscription::getPlanId)
-        .orElse("FREE");
+    String planId = planResolver.effectivePlan(user);
 
     return AuthResponse.builder()
         .token(jwtUtil.generateToken(user.getEmail(), planId))

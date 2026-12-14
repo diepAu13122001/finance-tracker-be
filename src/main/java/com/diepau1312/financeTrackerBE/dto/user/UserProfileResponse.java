@@ -13,4 +13,10 @@ public class UserProfileResponse {
   private String planId;
   private String planStatus;
   private String expiresAt;
+  /** Gói của riêng người dùng (không tính gia đình) */
+  private String ownPlanId;
+  /** OWN = gói tự mua, FAMILY = Premium nhờ là thành viên gia đình */
+  private String planSource;
+  /** true nếu gói tự mua là trọn đời (không có ngày hết hạn) */
+  private boolean lifetime;
 }

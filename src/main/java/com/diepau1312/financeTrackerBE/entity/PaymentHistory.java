@@ -28,6 +28,11 @@ public class PaymentHistory {
   @Column(name = "plan_id", nullable = false, length = 20)
   private String planId;
 
+  /** NEW = mua mới, UPGRADE = nâng cấp Plus → Premium (trả chênh lệch) */
+  @Column(name = "purchase_type", nullable = false, length = 20)
+  @Builder.Default
+  private String purchaseType = "NEW";
+
   @Column(name = "amount_vnd", nullable = false)
   private Long amountVnd;
 

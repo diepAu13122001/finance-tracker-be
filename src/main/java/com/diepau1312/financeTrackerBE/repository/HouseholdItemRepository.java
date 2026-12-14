@@ -25,6 +25,14 @@ public interface HouseholdItemRepository extends JpaRepository<HouseholdItem, UU
 
   Optional<HouseholdItem> findByIdAndUserId(UUID id, UUID userId);
 
+  /** Phạm vi gia đình: món của tôi hoặc của thành viên cùng nhà. */
+  Optional<HouseholdItem> findByIdAndUserIdIn(UUID id, java.util.Collection<UUID> userIds);
+
+  @Query("SELECT h FROM HouseholdItem h LEFT JOIN FETCH h.group JOIN FETCH h.user WHERE h.user.id IN :userIds")
+  List<HouseholdItem> findAllInScope(@Param("userIds") java.util.Collection<UUID> userIds);
+
+  List<HouseholdItem> findByUserIdInAndNameIgnoreCaseOrderByPurchaseDateDesc(java.util.Collection<UUID> userIds, String name);
+
   /**
    * Tìm items sắp hết hạn trong khoảng [today, today + notifyBeforeDays].
    * Scheduler gọi mỗi ngày lúc 8am để tạo notifications.
@@ -50,7 +58,7 @@ public interface HouseholdItemRepository extends JpaRepository<HouseholdItem, UU
    * Lấy items sắp hết hạn của TẤT CẢ user — dùng cho global scheduler.
    */
   @Query("""
-      SELECT h FROM HouseholdItem h
+      SELECT h FROM HouseholdItem h JOIN FETCH h.user
       WHERE h.status = 'IN_USE'
         AND h.expiryDate IS NOT NULL
         AND h.expiryDate BETWEEN :today AND :cutoff

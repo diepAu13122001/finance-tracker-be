@@ -31,6 +31,7 @@ public class PaymentService {
   private final PaymentHistoryRepository paymentRepository;
   private final SubscriptionPlanRepository planRepository;
   private final UserSubscriptionRepository subscriptionRepository;
+  private final PlanResolver planResolver;
 
   @Value("${payos.return-url}")
   private String returnUrl;
@@ -65,10 +66,16 @@ public class PaymentService {
       throw new AuthException("Plan miễn phí, không cần thanh toán");
     }
 
+    Quote quote = quoteFor(user, plan);
+    if (quote.alreadyOwned()) {
+      throw new AuthException("Bạn đã sở hữu gói này (hoặc gói cao hơn) trọn đời.");
+    }
+    long amount = quote.priceVnd();
+
     long orderCode = System.currentTimeMillis();
 
     if (simulate) {
-      return createSimulatedLink(user, plan, orderCode);
+      return createSimulatedLink(user, plan, orderCode, amount, quote.purchaseType());
     }
 
     PayOS payOS = payOSProvider.getIfAvailable();
@@ -83,12 +90,12 @@ public class PaymentService {
       PaymentLinkItem item = PaymentLinkItem.builder()
           .name(("Upgrade " + planId).substring(0, Math.min(("Upgrade " + planId).length(), 25)))
           .quantity(1)
-          .price(plan.getPriceVnd())
+          .price(amount)
           .build();
 
       CreatePaymentLinkRequest  paymentData = CreatePaymentLinkRequest.builder()
           .orderCode(orderCode)
-          .amount(plan.getPriceVnd())
+          .amount(amount)
           .description(description)
           .item(item)
           .returnUrl(returnUrl + "?orderCode=" + orderCode)
@@ -101,7 +108,8 @@ public class PaymentService {
       PaymentHistory payment = PaymentHistory.builder()
           .user(user)
           .planId(planId)
-          .amountVnd(plan.getPriceVnd())
+          .amountVnd(amount)
+          .purchaseType(quote.purchaseType())
           .status("PENDING")
           .payosOrderId(String.valueOf(orderCode))
           .payosPaymentLinkId(response.getPaymentLinkId())
@@ -148,11 +156,13 @@ public class PaymentService {
 
   // ─── Giả lập thanh toán (chỉ khi payos.simulate = true) ────────────────────
 
-  private PaymentLinkResponse createSimulatedLink(User user, SubscriptionPlan plan, long orderCode) {
+  private PaymentLinkResponse createSimulatedLink(User user, SubscriptionPlan plan, long orderCode,
+                                                  long amount, String purchaseType) {
     paymentRepository.save(PaymentHistory.builder()
         .user(user)
         .planId(plan.getId())
-        .amountVnd(plan.getPriceVnd())
+        .amountVnd(amount)
+        .purchaseType(purchaseType)
         .status("PENDING")
         .payosOrderId(String.valueOf(orderCode))
         .build());
@@ -160,7 +170,7 @@ public class PaymentService {
     // Đường dẫn tương đối → frontend mở trang thanh toán giả của chính nó
     return PaymentLinkResponse.builder()
         .checkoutUrl("/payment/simulate?orderCode=" + orderCode + "&plan=" + plan.getId()
-            + "&amount=" + plan.getPriceVnd())
+            + "&amount=" + amount)
         .orderCode(String.valueOf(orderCode))
         .build();
   }
@@ -216,19 +226,74 @@ public class PaymentService {
 
     UserSubscription sub = subscriptionRepository.findByUserId(user.getId()).orElseGet(() -> UserSubscription.builder().user(user).startedAt(LocalDateTime.now()).build());
 
-    // Plan mới = upgrade hiện tại. Cộng dồn 1 năm vào expiresAt
+    // Plan mới = upgrade hiện tại
     sub.setPlan(newPlan);
     sub.setStatus("ACTIVE");
     sub.setPaymentRef(payment.getPayosOrderId());
 
-    // Nếu user đã có sub PLUS/PREMIUM còn hạn → cộng dồn 1 năm
-    // Nếu chưa có hoặc đã hết → tính từ hôm nay
-    LocalDateTime now = LocalDateTime.now();
-    LocalDateTime baseDate = (sub.getExpiresAt() != null && sub.getExpiresAt().isAfter(now)) ? sub.getExpiresAt() : now;
-    sub.setExpiresAt(baseDate.plusMonths(1));
+    if (isLifetime(newPlan)) {
+      // Gói trọn đời: không có ngày hết hạn
+      sub.setExpiresAt(null);
+    } else {
+      // Gói tháng (cũ): còn hạn → cộng dồn 1 tháng, hết hạn → tính từ hôm nay
+      LocalDateTime now = LocalDateTime.now();
+      LocalDateTime baseDate = (sub.getExpiresAt() != null && sub.getExpiresAt().isAfter(now)) ? sub.getExpiresAt() : now;
+      sub.setExpiresAt(baseDate.plusMonths(1));
+    }
 
     subscriptionRepository.save(sub);
     log.info("Activated {} for user {} until {}", newPlan.getId(), user.getEmail(), sub.getExpiresAt());
+  }
+
+  // ─── Báo giá: mua mới hay nâng cấp ───────────────────────────────────────────
+
+  /**
+   * Giá phải trả cho 1 gói, theo tình trạng hiện tại của người dùng.
+   * - Đã có Plus trọn đời → Premium chỉ trả chênh lệch (799k − 399k = 400k)
+   * - Đã sở hữu gói đó (hoặc gói cao hơn) trọn đời → alreadyOwned
+   */
+  public record Quote(String planId, long priceVnd, long fullPriceVnd, String purchaseType,
+                      boolean alreadyOwned, String billingCycle) {
+  }
+
+  @Transactional(readOnly = true)
+  public java.util.List<Quote> quotes() {
+    User user = userRepository.findByEmail(SecurityUtil.getCurrentUserEmail())
+        .orElseThrow(() -> new NotFoundException("Không tìm thấy user"));
+    return planRepository.findAll().stream()
+        .filter(p -> p.getPriceVnd() != null && p.getPriceVnd() > 0)
+        .sorted(java.util.Comparator.comparing(SubscriptionPlan::getPriceVnd))
+        .map(p -> quoteFor(user, p))
+        .toList();
+  }
+
+  Quote quoteFor(User user, SubscriptionPlan plan) {
+    long full = plan.getPriceVnd();
+    UserSubscription sub = subscriptionRepository.findByUserId(user.getId()).orElse(null);
+    String own = planResolver.ownPlan(user.getId());
+    boolean ownLifetime = sub != null && sub.isActive() && sub.getExpiresAt() == null && !"FREE".equals(own);
+
+    if (ownLifetime && level(own) >= level(plan.getId())) {
+      return new Quote(plan.getId(), 0, full, "OWNED", true, plan.getBillingCycle());
+    }
+    if (ownLifetime && "PLUS".equals(own) && "PREMIUM".equals(plan.getId())) {
+      long plusPrice = planRepository.findById("PLUS").map(SubscriptionPlan::getPriceVnd).orElse(0L);
+      long upgrade = Math.max(full - plusPrice, 1000);
+      return new Quote(plan.getId(), upgrade, full, "UPGRADE", false, plan.getBillingCycle());
+    }
+    return new Quote(plan.getId(), full, full, "NEW", false, plan.getBillingCycle());
+  }
+
+  private static int level(String planId) {
+    return switch (planId) {
+      case "PREMIUM" -> 3;
+      case "PLUS" -> 2;
+      default -> 1;
+    };
+  }
+
+  private static boolean isLifetime(SubscriptionPlan plan) {
+    return "LIFETIME".equalsIgnoreCase(plan.getBillingCycle());
   }
 
   /**

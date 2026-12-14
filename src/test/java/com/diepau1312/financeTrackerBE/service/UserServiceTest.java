@@ -33,6 +33,9 @@ class UserServiceTest {
     @Mock
     private PasswordEncoder passwordEncoder;
 
+    @Mock
+    private PlanResolver planResolver;
+
     @InjectMocks
     private UserService userService;
 
@@ -44,6 +47,8 @@ class UserServiceTest {
 
     @BeforeEach
     void setUp() {
+        when(planResolver.ownPlan(any())).thenReturn("FREE");
+        when(planResolver.effectivePlan(any())).thenReturn("FREE");
         mockUser = User.builder()
                 .id(USER_ID).email(EMAIL)
                 .firstName("Diep").lastName("Au")

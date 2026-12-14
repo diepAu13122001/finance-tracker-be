@@ -15,6 +15,8 @@ public interface ItemReviewRepository extends JpaRepository<ItemReview, UUID> {
 
     Optional<ItemReview> findByItemIdAndUserId(UUID itemId, UUID userId);
 
+    List<ItemReview> findByUserIdAndItemIdIn(UUID userId, java.util.Collection<UUID> itemIds);
+
     /** Lấy top items theo rating trung bình của user — dùng cho TopProductsPage */
     @Query(value = """
             SELECT h.id, h.name, h.brand, h.category,
@@ -25,14 +27,14 @@ public interface ItemReviewRepository extends JpaRepository<ItemReview, UUID> {
                        / NULLIF(COUNT(r.id), 0)   AS would_buy_pct
             FROM household_items h
             JOIN item_reviews r ON r.item_id = h.id
-            WHERE h.user_id = CAST(:userId AS uuid)
+            WHERE h.user_id IN (:userIds)
               AND (:category IS NULL OR h.category = :category)
             GROUP BY h.id, h.name, h.brand, h.category
             ORDER BY avg_rating DESC, review_count DESC
             LIMIT :limit
             """, nativeQuery = true)
     List<Object[]> findTopRatedItems(
-            @Param("userId") UUID userId,
+            @Param("userIds") java.util.Collection<UUID> userIds,
             @Param("category") String category,
             @Param("limit") int limit);
 }

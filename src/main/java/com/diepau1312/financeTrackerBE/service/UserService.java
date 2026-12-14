@@ -18,6 +18,7 @@ public class UserService {
   private final UserRepository userRepository;
   private final UserSubscriptionRepository subscriptionRepository;
   private final PasswordEncoder passwordEncoder;
+  private final PlanResolver planResolver;
 
   private User getCurrentUser() {
     return userRepository.findByEmail(SecurityUtil.getCurrentUserEmail())
@@ -28,13 +29,18 @@ public class UserService {
   public UserProfileResponse getProfile() {
     User user = getCurrentUser();
     var sub = subscriptionRepository.findByUserId(user.getId()).orElse(null);
+    String ownPlan = planResolver.ownPlan(user.getId());
+    String effective = planResolver.effectivePlan(user);
 
     return UserProfileResponse.builder()
         .email(user.getEmail())
         .firstName(user.getFirstName())
         .lastName(user.getLastName())
         .monthStartDay(user.getMonthStartDay() != null ? user.getMonthStartDay() : 1)
-        .planId(sub != null ? sub.getPlanId() : "FREE")
+        .planId(effective)
+        .ownPlanId(ownPlan)
+        .planSource(effective.equals(ownPlan) ? "OWN" : "FAMILY")
+        .lifetime(!"FREE".equals(ownPlan) && sub != null && sub.getExpiresAt() == null)
         .planStatus(sub != null ? sub.getStatus() : "ACTIVE")
         .expiresAt(sub != null && sub.getExpiresAt() != null ? sub.getExpiresAt().toString() : null)
         .build();

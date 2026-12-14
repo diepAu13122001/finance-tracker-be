@@ -92,6 +92,13 @@ public class GlobalExceptionHandler {
         ));
   }
 
+  @ExceptionHandler(QuotaExceededException.class)
+  public ResponseEntity<?> handleQuota(QuotaExceededException ex) {
+    return ResponseEntity
+        .status(HttpStatus.TOO_MANY_REQUESTS)
+        .body(Map.of("error", "QUOTA_EXCEEDED", "message", ex.getMessage()));
+  }
+
   @ExceptionHandler(ForbiddenException.class)
   public ResponseEntity<?> handleForbidden(ForbiddenException ex) {
     return ResponseEntity

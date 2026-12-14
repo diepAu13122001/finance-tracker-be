@@ -40,7 +40,9 @@ class AuthRefreshTest {
     ReflectionTestUtils.setField(jwtUtil, "refreshExpirationMs", 120_000L);
 
     authService = new AuthService(userRepository, subscriptionRepository,
-        mock(SubscriptionPlanRepository.class), mock(PasswordEncoder.class), jwtUtil, mock(WalletService.class));
+        mock(SubscriptionPlanRepository.class),
+        new PlanResolver(subscriptionRepository, mock(com.diepau1312.financeTrackerBE.repository.FamilyMemberRepository.class)),
+        mock(PasswordEncoder.class), jwtUtil, mock(WalletService.class));
 
     User user = User.builder().id(UUID.randomUUID()).email(EMAIL).firstName("Lười").build();
     when(userRepository.findByEmail(EMAIL)).thenReturn(Optional.of(user));

@@ -18,6 +18,12 @@ public class PaymentController {
 
   private final PaymentService paymentService;
 
+  @Operation(summary = "Báo giá từng gói cho người đang đăng nhập (mua mới / nâng cấp / đã sở hữu)")
+  @GetMapping("/quotes")
+  public ResponseEntity<java.util.List<PaymentService.Quote>> quotes() {
+    return ResponseEntity.ok(paymentService.quotes());
+  }
+
   @Operation(summary = "Tạo link thanh toán PayOS")
   @PostMapping("/create-link")
   public ResponseEntity<PaymentLinkResponse> createPaymentLink(

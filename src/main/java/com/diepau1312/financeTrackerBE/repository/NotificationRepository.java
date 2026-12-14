@@ -19,7 +19,22 @@ public interface NotificationRepository extends JpaRepository<Notification, UUID
     /** Kiểm tra notification đã tồn tại chưa → tránh duplicate từ scheduler */
     boolean existsByUserIdAndRelatedIdAndType(UUID userId, UUID relatedId, String type);
 
+    Page<Notification> findByUserIdAndIsReadFalseOrderByCreatedAtDesc(UUID userId, Pageable pageable);
+
+    boolean existsByUserIdAndDedupeKey(UUID userId, String dedupeKey);
+
+    java.util.Optional<Notification> findByIdAndUserId(UUID id, UUID userId);
+
     @Modifying
     @Query("UPDATE Notification n SET n.isRead = true WHERE n.user.id = :userId")
     void markAllAsRead(@Param("userId") UUID userId);
+
+    @Modifying
+    @Query("DELETE FROM Notification n WHERE n.user.id = :userId AND n.isRead = true")
+    int deleteReadByUserId(@Param("userId") UUID userId);
+
+    /** Dọn thông báo đã đọc quá cũ (scheduler). */
+    @Modifying
+    @Query("DELETE FROM Notification n WHERE n.isRead = true AND n.createdAt < :before")
+    int deleteReadOlderThan(@Param("before") java.time.LocalDateTime before);
 }

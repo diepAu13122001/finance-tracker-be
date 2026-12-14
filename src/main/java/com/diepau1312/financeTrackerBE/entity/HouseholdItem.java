@@ -68,6 +68,11 @@ public class HouseholdItem {
     @Column(columnDefinition = "TEXT")
     private String notes;
 
+    /** Nhóm tùy chỉnh (null = chưa phân nhóm) */
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "group_id")
+    private HouseholdGroup group;
+
     @CreationTimestamp
     @Column(name = "created_at", updatable = false)
     private LocalDateTime createdAt;

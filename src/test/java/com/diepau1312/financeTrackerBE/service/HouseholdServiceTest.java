@@ -38,6 +38,12 @@ class HouseholdServiceTest {
   private ItemReviewRepository reviewRepo;
   @Mock
   private UserRepository userRepo;
+  @Mock
+  private FamilyScope familyScope;
+  @Mock
+  private com.diepau1312.financeTrackerBE.repository.HouseholdGroupRepository groupRepo;
+  @Mock
+  private NotificationService notificationService;
   @InjectMocks
   private HouseholdService householdService;
 
@@ -65,6 +71,8 @@ class HouseholdServiceTest {
     SecurityContextHolder.setContext(ctx);
 
     lenient().when(userRepo.findByEmail("test@gmail.com")).thenReturn(Optional.of(mockUser));
+    // Không ở trong gia đình → phạm vi chỉ có chính mình
+    lenient().when(familyScope.userIds(mockUser.getId())).thenReturn(java.util.List.of(mockUser.getId()));
   }
 
   @AfterEach
@@ -100,7 +108,7 @@ class HouseholdServiceTest {
   @DisplayName("delete() — item của user khác → NotFoundException")
   void delete_itemNotFound_throws() {
     UUID itemId = UUID.randomUUID();
-    when(householdRepo.findByIdAndUserId(itemId, mockUser.getId())).thenReturn(Optional.empty());
+    when(householdRepo.findByIdAndUserIdIn(itemId, java.util.List.of(mockUser.getId()))).thenReturn(Optional.empty());
 
     assertThatThrownBy(() -> householdService.delete(itemId))
         .isInstanceOf(NotFoundException.class)
@@ -118,7 +126,7 @@ class HouseholdServiceTest {
         .category(ItemCategory.SKINCARE).status(ItemStatus.IN_USE)
         .notifyBeforeDays(7).build();
 
-    when(householdRepo.findByIdAndUserId(itemId, mockUser.getId())).thenReturn(Optional.of(item));
+    when(householdRepo.findByIdAndUserIdIn(itemId, java.util.List.of(mockUser.getId()))).thenReturn(Optional.of(item));
     when(householdRepo.save(any())).thenReturn(item);
 
     householdService.updateStatus(itemId, ItemStatus.FINISHED);

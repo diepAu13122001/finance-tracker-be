@@ -22,19 +22,21 @@ public class HouseholdAiService {
 
   private final HouseholdItemRepository householdItemRepository;
   private final UserRepository userRepository;
+  private final FamilyScope familyScope;
 
   public RestockPredictionDTO predictRestock(UUID itemId) {
     String userEmail = SecurityUtil.getCurrentUserEmail();
     User user = userRepository.findByEmail(userEmail)
         .orElseThrow(() -> new NotFoundException("Không tìm thấy user"));
     UUID userId = user.getId();
+    List<UUID> scope = familyScope.userIds(userId);
 
-    HouseholdItem currentItem = householdItemRepository.findByIdAndUserId(itemId, userId)
+    HouseholdItem currentItem = householdItemRepository.findByIdAndUserIdIn(itemId, scope)
         .orElseThrow(() -> new NotFoundException("Không tìm thấy mặt hàng"));
 
     // Lấy lịch sử mua cùng tên, bỏ các lần không có ngày mua, sắp mới -> cũ
     List<HouseholdItem> history = householdItemRepository
-        .findByUserIdAndNameIgnoreCaseOrderByPurchaseDateDesc(userId, currentItem.getName())
+        .findByUserIdInAndNameIgnoreCaseOrderByPurchaseDateDesc(scope, currentItem.getName())
         .stream()
         .filter(item -> item.getPurchaseDate() != null)
         .sorted(Comparator.comparing(HouseholdItem::getPurchaseDate).reversed())
